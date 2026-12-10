@@ -35,7 +35,12 @@ async function api(path,body={}){
  const out=await res.json();if(!res.ok){if(res.status===401)save(null);throw Error(out.error)}return out;
 }
 function save(session){if(auth?.wallet!==session?.wallet)ownName=null;auth=session;queuedProof=null;if(auth)sessionStorage.setItem('cc-session',JSON.stringify(auth));else sessionStorage.removeItem('cc-session');$('#account').textContent=auth?(walletName(auth.wallet)||short(auth.wallet)):'Open workspace'}
-save(auth);$('#network').textContent=config.live?'Shardeum testnet':'Local EVM';
+save(config.preview?null:auth);
+$('#network').textContent=config.live?'Shardeum testnet':config.preview?'Read-only demo':'Local EVM';
+if(config.preview){
+ $('#account').hidden=true;
+ document.querySelectorAll('nav a:not([href="#verify"])').forEach(link=>link.remove());
+}
 function hero(page,k,title,sub){
  return '<section class="hero" data-page="'+page+'"><div><span class="eyebrow">'+k+'</span><h1>'+title+'</h1><p>'+sub+'</p></div></section>';
 }
@@ -156,7 +161,7 @@ function display(records,title,more=''){
  document.querySelectorAll('[data-print]').forEach(b=>b.onclick=()=>previewCertificate(records.find(r=>r.digest===b.dataset.print),esc));
  document.querySelectorAll('[data-share]').forEach(b=>b.onclick=async()=>{
   const link=new URL('/',location.origin);link.searchParams.set('credential',b.dataset.share);link.hash='verify';
-  try{await navigator.clipboard.writeText(link.href);status(config.live?'Verification link copied.':'Link copied. This local registry link opens on this laptop.')}
+  try{await navigator.clipboard.writeText(link.href);status((config.live||config.preview)?'Verification link copied.':'Link copied. This local registry link opens on this laptop.')}
   catch{status('Verification link: '+link.href)}
  });
  document.querySelectorAll('[data-download]').forEach(btn=>btn.onclick=()=>{
@@ -173,12 +178,13 @@ async function portfolio(wallet,page=0){
 async function render(){
  const gen=++generation;const route=location.hash.slice(1)||'verify';
  const pages={verify:['PUBLIC VERIFIER','Verify a credential','Check academic records against the registry and trace them to the issuing wallet.'],portfolio:['STUDENT WORKSPACE','My portfolio','Manage your enrollment and download proofs to share with evaluators.'],issue:['ISSUER WORKSPACE','Issue a credential','Record a course, internship or certification for an enrolled student.'],review:['ADMINISTRATION','Review applications','Check identities and evidence before granting registry permissions.']};
- if(!pages[route]){location.hash='verify';return}
+ if(!pages[route] || (config.preview && route!=='verify')){location.hash='verify';return}
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===('#'+route)));
  $('#main').innerHTML=hero(route,...pages[route])+'<div id="body"></div><p id="status" role="status"></p><div id="results" aria-live="polite"></div>';
  const body=$('#body');
  if(route==='verify'){
-  body.innerHTML='<div class="verify-layout">'+verifyForm()+'<section class="ledger"><h2>Registry details</h2><dl><dt>Network</dt><dd>'+ (config.live?'Shardeum testnet':'Local demonstration')+'</dd><dt>Chain ID</dt><dd>'+config.chainId+'</dd><dt>Credential registry</dt><dd title="'+esc(creds.target)+'">'+short(creds.target)+'</dd></dl></section></div>';
+  body.innerHTML='<div class="verify-layout">'+verifyForm()+'<section class="ledger"><h2>Registry details</h2><dl><dt>Network</dt><dd>'+ (config.live?'Shardeum testnet':config.preview?'Hosted demo chain':'Local demonstration')+'</dd><dt>Chain ID</dt><dd>'+config.chainId+'</dd><dt>Credential registry</dt><dd title="'+esc(creds.target)+'">'+short(creds.target)+'</dd></dl></section></div>';
+  if(config.preview)body.insertAdjacentHTML('afterbegin','<p class="notice">Read-only preview with sample credentials on a hosted demo chain. Sign-in and issuance require a live Shardeum registry.</p>');
   const incoming=new URL(location.href).searchParams.get('credential');
   if(incoming){
    const showBlock=new URL(location.href).searchParams.get('evidence')==='1';

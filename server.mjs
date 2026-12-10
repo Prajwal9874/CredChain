@@ -11,7 +11,7 @@ import { startRuntime } from './lib/runtime.mjs';
 const {live,evm,wallets,store,students,credentials,config}=await startRuntime();
 const port=Number(process.env.PORT||4387);
 const origin=new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://127.0.0.1:'+port).origin;
-if(!live && new URL(origin).hostname!=='127.0.0.1') throw Error('Local demo sign-in requires a loopback origin.');
+if(!live && !config.preview && new URL(origin).hostname!=='127.0.0.1') throw Error('Local demo sign-in requires a loopback origin.');
 async function isAdministrator(wallet) {
   const roles=await Promise.all([students.hasRole(ZeroHash,wallet), credentials.hasRole(ZeroHash,wallet)]);
   return roles.every(Boolean);
@@ -54,6 +54,7 @@ const server=http.createServer(async(req,res)=>{
     if(!hashPattern.test(b.digest)|| (b.transactionHash&&!hashPattern.test(b.transactionHash)))throw Error('Invalid credential or transaction ID.');
     return json(await issuanceEvidence(credentials,b.digest.toLowerCase(),b.transactionHash));
   }
+  if(config.preview){res.statusCode=403;throw Error('This hosted preview is read-only.')}
   if(path==='/api/demo'&&!live){
     const wallet=wallets[Number(b.index)];if(!wallet)throw Error('Unknown demo identity.');
     const key=randomUUID();sessions.set(key,{wallet:wallet.address.toLowerCase(),user_id:wallet.address.toLowerCase(),email:'applicant@northfield.example',exp:Date.now()+3600000});
@@ -118,7 +119,7 @@ const server=http.createServer(async(req,res)=>{
  } catch(e){res.statusCode=res.statusCode>=400?res.statusCode:400;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({error:e.shortMessage||e.message||'Request failed.'}))}
 });
 const bindAddress=process.env.BIND_ADDRESS||'127.0.0.1';
-if(!live && bindAddress!=='127.0.0.1')throw Error('Demo mode only listens on loopback.');
+if(!live && !config.preview && bindAddress!=='127.0.0.1')throw Error('Demo mode only listens on loopback.');
 if(bindAddress!=='127.0.0.1' && new URL(origin).protocol!=='https:')throw Error('Public deployments require an HTTPS APP_ORIGIN.');
 server.listen(port,bindAddress,()=>console.log('CredChain ready at '+origin+' ('+(live?'Shardeum':'local EVM')+')'));
 

@@ -76,3 +76,5 @@ The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and
 3. In Render, create a Blueprint from the repository. The Blueprint provisions a free Docker web service. Supply the three Supabase variables and the two public contract addresses in the Render dashboard when prompted. Leave INSTITUTION_DOMAINS unset to accept any confirmed email.
 4. Configure email delivery in Supabase. To use Google with MetaMask, enable the Google provider, allow the Render service URL followed by /?oauth=google in Supabase Authentication, and set SUPABASE_GOOGLE_OAUTH=true in Render.
 5. After the service is live, check /healthz, sign in with a verified email and the administrator wallet, and verify a test credential through the public explorer links.
+
+For a hosted read-only preview with sample data, set CREDCHAIN_MODE=preview in Render. Demo sign-in and transaction routes are disabled. The sample registry is reset when Render discards its instance filesystem. Set CREDCHAIN_MODE=shardeum and provide the live configuration to enable sign-in, issuance, and Shardeum explorer links.
