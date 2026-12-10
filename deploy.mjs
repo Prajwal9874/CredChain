@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import { Wallet, JsonRpcProvider } from 'ethers';
+import { compile,deploy } from './lib/chain.mjs';
+const provider=new JsonRpcProvider(process.env.RPC_URL||'https://api-mezame.shardeum.org');
+if((await provider.getNetwork()).chainId!==8119n) throw Error('Expected Shardeum testnet (8119).');
+if(fs.existsSync('deployment.shardeum.json')) throw Error('A deployment already exists. Check deployment.shardeum.json.');
+const signer=new Wallet(process.env.DEPLOYER_PRIVATE_KEY,provider);
+const {artifacts,input}=compile();
+const {NonceManager}=await import('ethers');
+const addresses=await deploy(artifacts,new NonceManager(signer));
+fs.writeFileSync('deployment.shardeum.json',JSON.stringify(addresses,null,2));
+fs.writeFileSync('verification-input.json',JSON.stringify(input));
+console.log('Shardeum deployment',addresses);

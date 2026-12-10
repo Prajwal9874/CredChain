@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: credchain
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: STUDENT_REGISTRY_ADDRESS
+        sync: false
+      - key: CREDENTIAL_REGISTRY_ADDRESS
+        sync: false
