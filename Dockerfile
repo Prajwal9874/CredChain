@@ -6,7 +6,7 @@ COPY server.mjs ./
 COPY contracts ./contracts
 COPY lib ./lib
 COPY public ./public
-ENV CREDCHAIN_MODE=shardeum BIND_ADDRESS=0.0.0.0 DATA_DIR=/tmp/credchain
+ENV CREDCHAIN_MODE=live BIND_ADDRESS=0.0.0.0 DATA_DIR=/tmp/credchain
 USER node
 CMD ["node","server.mjs"]
 

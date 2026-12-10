@@ -1,4 +1,5 @@
 import {BrowserProvider,JsonRpcProvider,Contract,ZeroAddress,getAddress,id,randomBytes,hexlify} from '/ethers.js';
+import {switchWalletNetwork} from '/wallet-network.js';
 import {verifyBatch} from '/batch.js';
 import {previewCertificate} from '/experience.js';
 import {openTranscript,readProofFile} from '/transcript.js';
@@ -36,7 +37,7 @@ async function api(path,body={}){
 }
 function save(session){if(auth?.wallet!==session?.wallet)ownName=null;auth=session;queuedProof=null;if(auth)sessionStorage.setItem('cc-session',JSON.stringify(auth));else sessionStorage.removeItem('cc-session');$('#account').textContent=auth?(walletName(auth.wallet)||short(auth.wallet)):'Open workspace'}
 save(config.preview?null:auth);
-$('#network').textContent=config.live?'Shardeum testnet':config.preview?'Read-only demo':'Local EVM';
+$('#network').textContent=config.live?config.network.name:config.preview?'Read-only demo':'Local EVM';
 if(config.preview){
  $('#account').hidden=true;
  document.querySelectorAll('nav a:not([href="#verify"])').forEach(link=>link.remove());
@@ -110,11 +111,7 @@ async function walletSigner(){
  const ethereum=window.ethereum?.providers?.find(p=>p.isMetaMask)||window.ethereum;
  if(!ethereum?.isMetaMask)throw Error('Open CredChain in a browser with the MetaMask extension.');
  await ethereum.request({method:'eth_requestAccounts'});
- if(Number(await ethereum.request({method:'eth_chainId'}))!==8119){
-  try{await ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x1fb7'}]})}
-  catch(e){if(e.code!==4902)throw e;await ethereum.request({method:'wallet_addEthereumChain',params:[{chainId:'0x1fb7',chainName:'Shardeum EVM Testnet',nativeCurrency:{name:'Shardeum',symbol:'SHM',decimals:18},rpcUrls:['https://api-mezame.shardeum.org'],blockExplorerUrls:['https://explorer-mezame.shardeum.org']}]})}
- }
- if(Number(await ethereum.request({method:'eth_chainId'}))!==8119)throw Error('Select Shardeum EVM testnet in your wallet.');
+ await switchWalletNetwork(ethereum,config.network);
  return new BrowserProvider(ethereum).getSigner();
 }
 async function send(contract,method,args){
@@ -138,7 +135,6 @@ async function record(digest,provided){
  (proof?'<p>'+esc(proof.category)+' · '+esc(proof.organization)+'</p><p>'+esc(proof.description)+'</p>':'<p>Upload the holder’s proof file to match its private details.</p>')+
  '<dl>'+[['Issued',new Date(Number(r.issuedAt)*1000).toLocaleString()],['Issuer',walletLine(r.issuer)],['Student',walletLine(r.student)],['Credential ID',digest]].map(([k,v])=>'<dt>'+k+'</dt><dd class="mono">'+esc(v)+'</dd>').join('')+'</dl><div class="actions"><button data-share="'+digest+'">Copy verification link</button><button data-evidence="'+digest+'">View block and transaction</button>'+(proof?'<button data-download="'+digest+'">Download proof</button><button data-print="'+digest+'">View certificate</button>':'')+'</div><div class="chain-evidence" aria-live="polite"></div></article>'};
 }
-const shardeumExplorer='https://explorer-mezame.shardeum.org';
 async function showEvidence(button,transactionHash){
  const target=button.closest('.item').querySelector('.chain-evidence');
  button.disabled=true;
@@ -149,9 +145,9 @@ async function showEvidence(button,transactionHash){
   if(!receipt)throw Error('The issuing transaction is unavailable from this registry.');
   const localLink='/?credential='+digest+'&evidence=1#verify';
   const links=config.live
-    ? '<a class="button" href="'+shardeumExplorer+'/block/'+receipt.blockNumber+'" target="_blank" rel="noopener noreferrer">Open block '+receipt.blockNumber+'</a><a class="button" href="'+shardeumExplorer+'/tx/'+receipt.transactionHash+'" target="_blank" rel="noopener noreferrer">Open transaction</a>'
+    ? '<a class="button" href="' +esc(config.network.explorerUrl)+'/block/'+receipt.blockNumber+'" target="_blank" rel="noopener noreferrer">Open block '+receipt.blockNumber+'</a><a class="button" href="' +esc(config.network.explorerUrl)+'/tx/'+receipt.transactionHash+'" target="_blank" rel="noopener noreferrer">Open transaction</a>'
     : '<a class="button" href="'+localLink+'">Link to local block details</a>';
-  target.innerHTML='<h4>'+ (config.live?'Shardeum testnet':'Local demo chain')+'</h4><dl><dt>Block</dt><dd>'+receipt.blockNumber+'</dd><dt>Block hash</dt><dd class="mono">'+esc(receipt.blockHash)+'</dd><dt>Transaction</dt><dd class="mono">'+esc(receipt.transactionHash)+'</dd></dl><div class="actions">'+links+'</div>';
+  target.innerHTML='<h4>'+ (config.live?esc(config.network.name):'Local demo chain')+'</h4><dl><dt>Block</dt><dd>'+receipt.blockNumber+'</dd><dt>Block hash</dt><dd class="mono">'+esc(receipt.blockHash)+'</dd><dt>Transaction</dt><dd class="mono">'+esc(receipt.transactionHash)+'</dd></dl><div class="actions">'+links+'</div>';
   button.hidden=true;
  }catch(e){target.textContent=e.message;button.disabled=false}
 }
@@ -183,8 +179,8 @@ async function render(){
  $('#main').innerHTML=hero(route,...pages[route])+'<div id="body"></div><p id="status" role="status"></p><div id="results" aria-live="polite"></div>';
  const body=$('#body');
  if(route==='verify'){
-  body.innerHTML='<div class="verify-layout">'+verifyForm()+'<section class="ledger"><h2>Registry details</h2><dl><dt>Network</dt><dd>'+ (config.live?'Shardeum testnet':config.preview?'Hosted demo chain':'Local demonstration')+'</dd><dt>Chain ID</dt><dd>'+config.chainId+'</dd><dt>Credential registry</dt><dd title="'+esc(creds.target)+'">'+short(creds.target)+'</dd></dl></section></div>';
-  if(config.preview)body.insertAdjacentHTML('afterbegin','<p class="notice">Read-only preview with sample credentials on a hosted demo chain. Sign-in and issuance require a live Shardeum registry.</p>');
+  body.innerHTML='<div class="verify-layout">'+verifyForm()+'<section class="ledger"><h2>Registry details</h2><dl><dt>Network</dt><dd>'+ (config.live?esc(config.network.name):config.preview?'Hosted demo chain':'Local demonstration')+'</dd><dt>Chain ID</dt><dd>'+config.chainId+'</dd><dt>Credential registry</dt><dd title="'+esc(creds.target)+'">'+short(creds.target)+'</dd></dl></section></div>';
+  if(config.preview)body.insertAdjacentHTML('afterbegin','<p class="notice">Read-only preview with sample credentials on a hosted demo chain. Sign-in and issuance require a live testnet registry.</p>');
   const incoming=new URL(location.href).searchParams.get('credential');
   if(incoming){
    const showBlock=new URL(location.href).searchParams.get('evidence')==='1';

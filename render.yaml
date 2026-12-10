@@ -5,6 +5,18 @@ services:
     plan: free
     healthCheckPath: /healthz
     envVars:
+      - key: CREDCHAIN_MODE
+        value: live
+      - key: CHAIN_ID
+        value: "11155111"
+      - key: CHAIN_NAME
+        value: Sepolia
+      - key: CURRENCY_SYMBOL
+        value: ETH
+      - key: EXPLORER_URL
+        value: https://sepolia.etherscan.io
+      - key: SEPOLIA_RPC_URL
+        value: https://ethereum-sepolia-rpc.publicnode.com
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY

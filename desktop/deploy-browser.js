@@ -1,12 +1,23 @@
+import { switchWalletNetwork } from '/wallet-network.js';
 import { BrowserProvider, ContractFactory } from '/ethers.js';
 const deployButton=document.querySelector('#deploy');
 const saveButton=document.querySelector('#save');
 const status=document.querySelector('#status');
-const explorer='https://explorer-mezame.shardeum.org';
-const key='credchain-shardeum-deployment';
+const response=await fetch('/artifacts');
+const {artifacts,network,deployment,error}=await response.json();
+if(!response.ok){
+ status.textContent=error||'Could not load the deployment configuration.';
+ throw Error(status.textContent);
+}
+const {explorerUrl:explorer,chainId,name,currencySymbol}=network;
+document.querySelector('#networkDescription').textContent='Open this page in Chrome or Edge with MetaMask. Use '+name+' ('+chainId+') and a wallet funded with test '+currencySymbol+'. Approve both contract deployments in MetaMask.';
+const key='credchain-deployment-'+chainId;
 const hashes=JSON.parse(localStorage.getItem(key)||'{}');
 const persist=()=>localStorage.setItem(key,JSON.stringify(hashes));
-saveButton.disabled=!hashes.credentials;
+deployButton.disabled=Boolean(deployment);
+saveButton.disabled=Boolean(deployment)||!hashes.credentials;
+let completed=deployment;
+if(deployment)showDeployment(deployment);
 
 deployButton.onclick=async()=>{
   deployButton.disabled=true;
@@ -14,7 +25,7 @@ deployButton.onclick=async()=>{
   try{
     const wallet=window.ethereum?.providers?.find(p=>p.isMetaMask)||window.ethereum;
     if(!wallet?.isMetaMask)throw Error('Open this page with MetaMask.');
-    if(BigInt(await wallet.request({method:'eth_chainId'}))!==8119n)throw Error('Select Shardeum EVM Testnet (8119) in MetaMask.');
+    await switchWalletNetwork(wallet,network);
     await wallet.request({method:'eth_requestAccounts'});
     const provider=new BrowserProvider(wallet);
     const signer=await provider.getSigner();
@@ -23,9 +34,6 @@ deployButton.onclick=async()=>{
     if(!hashes.students && !hashes.credentials){
       hashes.owner=address;persist();
     }
-    const artifactResponse=await fetch('/artifacts');
-    const {artifacts,error}=await artifactResponse.json();
-    if(!artifactResponse.ok)throw Error(error);
     async function deploy(name,label,args){
       if(!hashes[label]){
         status.textContent='Confirm '+name+' in MetaMask.';
@@ -48,18 +56,29 @@ deployButton.onclick=async()=>{
     await deploy('CredentialRegistry','credentials',[students]);
     await save();
   }catch(e){status.textContent=e.shortMessage||e.message}
-  finally{deployButton.disabled=false;saveButton.disabled=!hashes.credentials}
+  finally{deployButton.disabled=Boolean(completed);saveButton.disabled=Boolean(completed)||!hashes.credentials}
 };
 async function save(){
   const response=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({students:hashes.students,credentials:hashes.credentials})});
   const result=await response.json();
   if(!response.ok)throw Error(result.error);
-  status.textContent='Deployment confirmed and saved to deployment.shardeum.json.';
+  completed=result;
+  showDeployment(result);
+}
+function showDeployment(result){
+  status.textContent='Deployment confirmed and saved to deployment.'+chainId+'.json.';
+  deployButton.disabled=true;
+  saveButton.disabled=true;
   const links=document.querySelector('#links');
   links.replaceChildren();
-  for(const [name,hash] of Object.entries(result.transactions)){
+  for(const [name,hash] of Object.entries(result.transactions||{})){
     const link=document.createElement('a');
     link.href=explorer+'/tx/'+hash;link.textContent=name+' deployment transaction';link.target='_blank';link.rel='noopener noreferrer';
+    links.append(link,document.createElement('br'));
+  }
+  for(const [name,address] of [['StudentRegistry',result.students],['CredentialRegistry',result.credentials]]){
+    const link=document.createElement('a');
+    link.href=explorer+'/address/'+address;link.textContent=name+' contract';link.target='_blank';link.rel='noopener noreferrer';
     links.append(link,document.createElement('br'));
   }
   localStorage.removeItem(key);

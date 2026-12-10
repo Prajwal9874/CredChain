@@ -15,18 +15,23 @@ Local mode starts a persistent Ganache EVM, deploys both Solidity contracts, and
 5. As **Issuer**, open **Issue credential**, paste the approved wallet, and issue a record. The student can download and share its proof. To demonstrate issuer onboarding, use the applicant's first application for issuer eligibility instead.
 6. An administrator can deactivate enrollment or revoke issuer access. Existing credentials retain their original issuer and timestamp.
 
-## Shardeum and Supabase
+## Sepolia and Supabase
 
-Use a dedicated Supabase project and a dedicated testnet wallet. The server checks confirmed email, a short-lived single-use wallet signature, and on-chain permissions. Administrators review the supplied evidence against institutional records before approving an applicant.
+1. Apply `supabase/schema.sql` in the Supabase SQL Editor. For public sign-in, configure Google OAuth or custom SMTP. For email codes, include `{{ .Token }}` in the **Magic Link** and **Confirm signup** templates. Keep email confirmation enabled.
+2. Copy `.env.example` to `.env` for live operation on your laptop. Set the Supabase URL, publishable key, and server-only service-role key. Leave `INSTITUTION_DOMAINS` empty to accept all confirmed domains.
+3. Enable test networks in MetaMask and fund your intended administrator wallet with test Sepolia ETH. Use a faucet listed in [Ethereum's Sepolia guide](https://ethereum.org/developers/docs/networks/#sepolia). Use your public wallet address for a faucet. Faucet eligibility varies.
+4. Run `npm run deploy:wallet` and open http://127.0.0.1:4395 in Chrome or Edge with MetaMask. **Deploy with MetaMask** switches to Sepolia (chain 11155111), then asks you to approve both deployments. Keep the same wallet for both. When the page reports **Deployment confirmed and saved**, the verified addresses and transaction links are in `deployment.11155111.json`. A new deployment starts with empty enrollment and credential registries.
+5. Run `npm start` with `CREDCHAIN_MODE=live`. Sign in with a confirmed email, connect the same wallet that deployed both contracts, and sign the wallet-link request. Use an administrator to approve student enrollment and issuer access before issuing a credential. Wallets that write on-chain need test ETH.
 
-1. Apply `supabase/schema.sql` in the Supabase SQL Editor. Enable email authentication and signups. In the **Magic Link** and **Confirm signup** email templates, include `{{ .Token }}` to deliver the one-time code used by the interface. Configure email delivery for your intended users.
-2. Copy `.env.example` to `.env`. Fill in the project URL, anon/publishable key, server-only service role key, and leave INSTITUTION_DOMAINS empty to accept every confirmed email domain. Set a comma-separated list later to restrict sign-in.
-3. Fund your dedicated MetaMask wallet with test SHM. Run `npm run deploy:wallet` and open http://127.0.0.1:4395 in the browser containing MetaMask. Select Shardeum testnet (8119) and approve the two deployments. The setup page saves the verified contract addresses and links to the explorer transactions. The MetaMask flow keeps the private key in your wallet.
-4. Submit `verification-input.json` to the Shardeum testnet explorer’s Solidity standard JSON source-verification workflow for each address. Choose compiler 0.8.30, optimizer enabled with 200 runs, Paris EVM. StudentRegistry has no constructor arguments. CredentialRegistry takes the StudentRegistry address as an ABI-encoded address. Deployment and explorer verification are separate steps.
-5. Run `npm start`. Sign in with the administrator’s verified email and connect the deployment wallet in an EVM browser wallet. Students and issuers sign in with their own email and wallet, then apply through the workspace. Testnet writes require SHM and a wallet transaction confirmation.
-6. For shared access, place the loopback server behind an HTTPS reverse proxy, preserve the external Host header, and set `APP_ORIGIN` to that exact HTTPS origin. Run only Shardeum mode for shared access. Allow the public URL in the Supabase project authentication settings.
+### Network configuration
 
-Official network configuration and faucet guidance: https://docs.shardeum.org/docs/developer/testnet-quickstart
+`CHAIN_ID`, `CHAIN_NAME`, `RPC_URL`, `EXPLORER_URL`, and `CURRENCY_SYMBOL` configure the deployment page and live app. Sepolia defaults to chain `11155111` (`0xaa36a7`), ETH with 18 decimals, and [Sepolia Etherscan](https://sepolia.etherscan.io). RPC priority is `RPC_URL`, then `SEPOLIA_RPC_URL` on Sepolia, then `https://ethereum-sepolia-rpc.publicnode.com`. Keep authenticated RPC URLs in server environment variables. For another network, supply its RPC and explorer and enable it in MetaMask before switching. Current proofs bind to their original chain and registry.
+
+### Verify both contracts on Etherscan
+
+After deployment, open each contract page and choose **Contract → Verify and Publish**. Select **Solidity (Standard JSON Input)** and upload `verification-input.11155111.json`, generated by the deployment helper. Use compiler `v0.8.30+commit.73712a01` and MIT license. The Standard JSON specifies optimization with 200 runs and the Paris EVM. Use `StudentRegistry.sol:StudentRegistry` and `CredentialRegistry.sol:CredentialRegistry` for the corresponding deployments. StudentRegistry has no constructor arguments. For CredentialRegistry, ABI-encode the StudentRegistry address as one `address` argument without the leading `0x`.
+
+To submit and check both verifications automatically, place `ETHERSCAN_API_KEY` in your local environment and run `npm run verify:etherscan`. This uses the public deployment file and the exact compiler input. Check for the verified-source badge on both contract pages before reporting source verification as complete. [Etherscan verification guide](https://docs.etherscan.io/contract-verification/verify-with-foundry)
 
 ## Verification and privacy
 
@@ -67,14 +72,14 @@ For Google OAuth, enable Google in Supabase Authentication and set the OAuth cli
 
 After Supabase confirms the email and the user signs the challenge in MetaMask, CredChain stores the Supabase user ID, verified email and wallet address in the private wallet-link table. Subsequent logins must use the same account and wallet. OAuth tokens are used to confirm identity during sign-in. CredChain does not store them in its database. The chain controls administrator and issuer permissions.
 
-The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and CREDENTIAL_REGISTRY_ADDRESS to the deployed Shardeum addresses, and configure APP_ORIGIN to the public HTTPS origin. On Render the app reads the default HTTPS URL automatically. Supply the Supabase credentials as server environment variables. The host terminates HTTPS and forwards the original public Host header. Run one instance because wallet challenges and app sessions are held in memory. Keep deployment keys out of the hosting environment.
+The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and CREDENTIAL_REGISTRY_ADDRESS to the deployed Sepolia addresses, and configure APP_ORIGIN to the public HTTPS origin. On Render the app reads the default HTTPS URL automatically. Supply the Supabase credentials as server environment variables. The host terminates HTTPS and forwards the original public Host header. Run one instance because wallet challenges and app sessions are held in memory. Keep deployment keys out of the hosting environment.
 
 ## Deploy CredChain to Render
 
-1. Deploy the contracts through MetaMask and apply supabase/schema.sql to your Supabase project. Keep the two public contract addresses from deployment.shardeum.json.
+1. Deploy the contracts through MetaMask and apply supabase/schema.sql to your Supabase project. Keep the two public contract addresses from deployment.11155111.json.
 2. Put the application source in a Git repository connected to Render. The Clean Render source bundle contains the Dockerfile, Blueprint, app, and schema. It excludes local records and secrets.
 3. In Render, create a Blueprint from the repository. The Blueprint provisions a free Docker web service. Supply the three Supabase variables and the two public contract addresses in the Render dashboard when prompted. Leave INSTITUTION_DOMAINS unset to accept any confirmed email.
 4. Configure email delivery in Supabase. To use Google with MetaMask, enable the Google provider, allow the Render service URL followed by /?oauth=google in Supabase Authentication, and set SUPABASE_GOOGLE_OAUTH=true in Render.
 5. After the service is live, check /healthz, sign in with a verified email and the administrator wallet, and verify a test credential through the public explorer links.
 
-For a hosted read-only preview with sample data, set CREDCHAIN_MODE=preview in Render. Demo sign-in and transaction routes are disabled. The sample registry is reset when Render discards its instance filesystem. Set CREDCHAIN_MODE=shardeum and provide the live configuration to enable sign-in, issuance, and Shardeum explorer links.
+For a hosted read-only preview with sample data, set CREDCHAIN_MODE=preview in Render. Demo sign-in and transaction routes are disabled. The sample registry is reset when Render discards its instance filesystem. Set CREDCHAIN_MODE=live and provide the live configuration to enable sign-in, issuance, and Sepolia Etherscan links.

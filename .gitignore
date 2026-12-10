@@ -3,3 +3,6 @@ data/
 .env
 *.log
 
+
+/deployment.*.json
+/verification-input.*.json

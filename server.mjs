@@ -21,7 +21,7 @@ const expires=()=>Date.now()+300000;
 setInterval(()=>{for(const map of [challenges,sessions]) for(const [key,v] of map) if(v.exp<Date.now()) map.delete(key)},60000).unref();
 const textField=(value,max)=>{if(typeof value!=='string'||!value.trim()||value.length>max) throw Error('Check the required fields and their lengths.');return value.trim()};
 const files={'/':'public/index.html','/app.js':'public/app.js','/style.css':'public/style.css','/proof.js':'public/proof.js','/ethers.js':'node_modules/ethers/dist/ethers.min.js'};
-for (const file of ['manifest.webmanifest','icon-192.png','icon-512.png','sw.js','offline.html','edition.css','experience.js','batch.js','transcript.js','atlas.css','atrium.jpg']) files['/'+file]='public/'+file;
+for (const file of ['manifest.webmanifest','icon-192.png','icon-512.png','sw.js','offline.html','edition.css','experience.js','batch.js','transcript.js','wallet-network.js','atlas.css','atrium.jpg']) files['/'+file]='public/'+file;
 const mime={jpg:'image/jpeg',css:'text/css',js:'text/javascript',webmanifest:'application/manifest+json',png:'image/png',html:'text/html; charset=utf-8'};
 const server=http.createServer(async(req,res)=>{
  try {
@@ -121,5 +121,5 @@ const server=http.createServer(async(req,res)=>{
 const bindAddress=process.env.BIND_ADDRESS||'127.0.0.1';
 if(!live && !config.preview && bindAddress!=='127.0.0.1')throw Error('Demo mode only listens on loopback.');
 if(bindAddress!=='127.0.0.1' && new URL(origin).protocol!=='https:')throw Error('Public deployments require an HTTPS APP_ORIGIN.');
-server.listen(port,bindAddress,()=>console.log('CredChain ready at '+origin+' ('+(live?'Shardeum':'local EVM')+')'));
+server.listen(port,bindAddress,()=>console.log('CredChain ready at '+origin+' ('+(live?config.network.name:'local EVM')+')'));
 

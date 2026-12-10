@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env server.mjs",
     "deploy": "node --env-file=.env deploy.mjs",
     "test": "node --test test/*.test.mjs",
-    "deploy:wallet": "node --env-file-if-exists=.env deploy-wallet.mjs"
+    "deploy:wallet": "node --env-file-if-exists=.env deploy-wallet.mjs",
+    "verify:etherscan": "node --env-file-if-exists=.env verify-etherscan.mjs"
   }
 }
