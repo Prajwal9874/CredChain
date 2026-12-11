@@ -45,7 +45,7 @@ An issuer can attach a certificate PDF (up to 2 MB) when issuing a credential, o
 
 Each credential with a PDF shows **View certificate PDF**, and the certificate view shows **Open certificate PDF**. The link has the form `/?credential=<id>&pdf=1#verify`. The browser reads the hash from the chain, downloads `/documents/<sha256>.pdf` and hashes it. The PDF is displayed only when the two hashes match. Anyone with the credential ID can open the PDF, so it discloses everything printed on it.
 
-Uploads that are never attached on-chain, for example after a cancelled confirmation, are deleted after 24 hours.
+Uploads that are never attached on-chain, for example after a cancelled confirmation, are deleted after 24 hours. In the same way, the private proof saved before an `issue` transaction is deleted if no credential reaches the chain within 7 days. Retrying the same form after that simply saves it again.
 
 ### Revocation
 

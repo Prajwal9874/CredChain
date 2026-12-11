@@ -6,6 +6,7 @@ const keys={profiles:['wallet'],proofs:['digest'],wallet_links:['user_id'],sessi
 const unique={profiles:[['user_id']],wallet_links:[['wallet'],['verified_email']]};
 const defaults={
   profiles:()=>({status:'pending',review_note:null,reviewed_at:null,reviewed_by:null,submitted_at:new Date().toISOString()}),
+  proofs:()=>({created_at:new Date().toISOString(),confirmed:false}),
   documents:()=>({uploaded_at:new Date().toISOString(),attached:false})
 };
 

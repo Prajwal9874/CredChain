@@ -7,6 +7,7 @@ import { compile, deploy, deployAddon, role } from '../lib/chain.mjs';
 import { createApp } from '../lib/app.mjs';
 import { identityStore } from '../lib/identity.mjs';
 import { documentStore, cleanupDocuments, pdfHash } from '../lib/document.mjs';
+import { cleanupDrafts } from '../lib/drafts.mjs';
 import { defaultLimits } from '../lib/limits.mjs';
 import { canonical } from '../public/proof.js';
 import { startSupabase } from './support/supabase.mjs';
@@ -186,4 +187,31 @@ test('only the issuing wallet uploads PDFs, and unattached uploads are cleaned u
   assert.equal((await fetch(app.origin+'/documents/'+uploadA.body.sha256.slice(2)+'.pdf')).status,200);
   assert.equal((await fetch(app.origin+'/documents/'+pdfHash(pdfB).slice(2)+'.pdf')).status,404);
   assert.deepEqual(await cleanupDocuments({store,pdfStore,documents:chain.documents,now:Date.now()+25*3600000}),{kept:0,removed:0});
+});
+
+test('drafts never issued on-chain are removed after the grace period',async()=>{
+  const app=await startApp();
+  const issuer=await app.signIn(1,'issuer');
+  const student=await app.signIn(2,'student');
+  await (await chain.students.connect(signers[0]).setEnrollment(wallets[2].address,true)).wait();
+  // Earlier tests leave their own drafts; mark them handled so this test counts only its own.
+  await cleanupDrafts({store,credentials:chain.credentials,now:Date.now()+8*86400000});
+  const draft=title=>({version:'1',chainId:'11155111',registry:config.addresses.credentials.toLowerCase(),issuer:wallets[1].address.toLowerCase(),student:wallets[2].address.toLowerCase(),category:'Certification',title,organization:'Test University',description:'',salt:hexlify(randomBytes(32))});
+  const issuedDigest=(await app.call('/api/draft',{proof:draft('Issued certification')},issuer)).body.digest;
+  const abandonedDigest=(await app.call('/api/draft',{proof:draft('Abandoned certification')},issuer)).body.digest;
+  await (await chain.credentials.connect(signers[1]).issue(wallets[2].address,issuedDigest)).wait();
+
+  assert.deepEqual(await cleanupDrafts({store,credentials:chain.credentials}),{confirmed:0,removed:0},'recent drafts are left alone');
+  const later=Date.now()+8*86400000;
+  assert.deepEqual(await cleanupDrafts({store,credentials:chain.credentials,now:later}),{confirmed:1,removed:1});
+  assert.equal((await app.call('/api/details',{digest:issuedDigest},student)).body.title,'Issued certification');
+  assert.equal((await app.call('/api/details',{digest:abandonedDigest},issuer)).body,null);
+  assert.deepEqual(await cleanupDrafts({store,credentials:chain.credentials,now:later}),{confirmed:0,removed:0},'confirmed drafts are not checked again');
+
+  // An issuer retrying after cleanup saves the same draft again.
+  const retry=draft('Retried certification');
+  const retryDigest=(await app.call('/api/draft',{proof:retry},issuer)).body.digest;
+  await cleanupDrafts({store,credentials:chain.credentials,now:later});
+  assert.equal((await app.call('/api/draft',{proof:retry},issuer)).body.digest,retryDigest);
+  assert.equal((await app.call('/api/details',{digest:retryDigest},issuer)).body.title,'Retried certification');
 });

@@ -85,6 +85,12 @@ alter table public.credchain_challenges enable row level security;
 revoke all on public.credchain_sessions, public.credchain_challenges from public, anon, authenticated;
 grant select, insert, delete on public.credchain_sessions, public.credchain_challenges to service_role;
 
+-- Draft proofs, saved before the issuing transaction. Drafts never issued on-chain are removed after 7 days.
+alter table public.credchain_proofs add column if not exists created_at timestamptz not null default now();
+alter table public.credchain_proofs add column if not exists confirmed boolean not null default false;
+create index if not exists credchain_proofs_unconfirmed on public.credchain_proofs (created_at) where not confirmed;
+grant update, delete on public.credchain_proofs to service_role;
+
 -- Uploaded certificate PDFs, tracked until attached on-chain so abandoned uploads can be removed.
 create table if not exists public.credchain_documents (
  sha256 text not null check (sha256 ~ '^0x[0-9a-f]{64}$'),
