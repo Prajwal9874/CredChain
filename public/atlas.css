@@ -20,3 +20,17 @@ header .account{min-width:0;max-width:min(34vw,220px);overflow:hidden;text-overf
 .main-area{min-width:0}.site-footer{padding:0 clamp(18px,3vw,50px) 20px}.site-footer a{color:#694354}
 
 nav a[hidden]{display:none}nav a#registerNav:before{content:"＋"}nav a#issueNav:before{content:"✎"}nav a[href="#review"]:before{content:"☷"}
+
+.pdf-viewer{width:min(980px,96vw);max-height:94vh}.pdf-viewer .pdf-check{margin:10px 0}.pdf-check.verified{background:#dfeee2;color:#1f5a3c}.pdf-proof{font-size:13px;grid-template-columns:150px 1fr;margin:10px 0}.pdf-proof a{color:inherit}.pdf-viewer iframe{display:block;width:100%;height:min(70vh,900px);border:1px solid var(--line,#dce1e7);border-radius:8px;background:#f4f4f4}.pdf-viewer iframe[hidden]{display:none}.pdf-actions{margin-top:14px}a.button.primary{background:#6a3551;border-color:#6a3551;color:#fff}.certificate .pdf-link{margin-top:16px}
+@media(max-width:600px){.pdf-proof{grid-template-columns:1fr}.pdf-viewer iframe{height:60vh}}
+@media print{body>dialog.pdf-viewer,.certificate .pdf-link{display:none!important}}
+.tag.revoked,.tag.review-rejected{background:#fae0d8;color:#892f1f}.tag.review-approved{background:#dfeee2;color:#1f5a3c}.tag.review-pending{background:#f4ead2;color:#6b5217}
+.item.is-revoked{border-left-color:#b2412c;background:#fffaf8}.revoked-notice{display:grid;gap:3px;margin:12px 0;padding:12px 14px;border-radius:8px;background:#fae6df;color:#7d2a1b}.revoked-notice .mono{font-size:12px}
+.revoked-stamp{display:inline-block;margin-bottom:14px;padding:6px 12px;border:2px solid #b2412c;border-radius:6px;color:#b2412c;font:700 13px/1.3 "Segoe UI",sans-serif;letter-spacing:1.5px;text-transform:uppercase}
+button.danger{background:#a3381f;border-color:#a3381f;color:#fff}button.danger:hover{background:#7f2a17}button.danger-outline{color:#a3381f;border-color:#dcb1a5}button.danger-outline:hover{background:#fbeee9}
+.record-action:not(:empty){margin-top:14px}.revoke-form,.reject-form{padding:14px;border:1px solid #e5c5bb;border-radius:10px;background:#fffaf8}.revoke-form p{margin-top:0}
+.review-note{margin:12px 0;padding:12px 14px;border-radius:8px;background:#f3eef5}.review-note p{margin:4px 0 0;white-space:pre-wrap}
+.issue-tabs{grid-template-columns:repeat(2,minmax(0,180px))!important}.issue-tabs button:before{content:none!important}
+.batch-table{display:grid;margin:14px 0;border:1px solid var(--line,#dce1e7);border-radius:10px;overflow:hidden}.batch-head,.batch-entry{display:grid;grid-template-columns:56px minmax(120px,1fr) minmax(140px,2fr) minmax(160px,2fr);gap:10px;padding:10px 12px;align-items:start}.batch-head{background:#f3eef0;font-size:12px;font-weight:650}.batch-entry{border-top:1px solid var(--line,#e5e0da);font-size:14px}.batch-entry small{display:block;color:#6a5b66;overflow-wrap:anywhere}.batch-entry.state-invalid,.batch-entry.state-failed{background:#fff6f3}.batch-entry.state-invalid strong,.batch-entry.state-failed strong{color:#a3381f}.batch-entry.state-issued strong{color:#1f5a3c}
+.batch-row.revoked strong{color:#a3381f}.transcript-entry.revoked strong{text-decoration:line-through;color:#8d6f75}
+@media(max-width:600px){.batch-head{display:none}.batch-entry{grid-template-columns:1fr}}

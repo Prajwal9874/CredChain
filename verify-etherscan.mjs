@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AbiCoder, getAddress } from 'ethers';
 import solc from 'solc';
 import { chainConfig } from './lib/network.mjs';
+import { addons, savedAddon } from './lib/addons.mjs';
 
 const {publicNetwork, deploymentFile, verificationFile}=chainConfig();
 const apiKey=process.env.ETHERSCAN_API_KEY;
@@ -62,6 +63,10 @@ async function verify(name,contractaddress,constructorArguments){
 try{
   await verify('StudentRegistry',student,'');
   await verify('CredentialRegistry',credential,AbiCoder.defaultAbiCoder().encode(['address'],[student]).slice(2));
+  for(const addon of addons){
+    const saved=savedAddon(addon,publicNetwork.chainId);
+    if(saved)await verify(addon.name,getAddress(saved[addon.key]),AbiCoder.defaultAbiCoder().encode(['address'],[getAddress(saved.credentials)]).slice(2));
+  }
 }catch(error){
   console.error(error.message.replaceAll(apiKey,'[redacted]'));
   process.exitCode=1;

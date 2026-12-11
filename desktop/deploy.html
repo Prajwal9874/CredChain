@@ -1,6 +1,8 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deploy CredChain</title>
-<style>body{margin:8vh auto;max-width:640px;padding:22px;background:#fbf8f2;color:#372638;font:16px/1.55 system-ui}h1{font:42px/1.1 Georgia}button{padding:10px 16px;margin-right:8px;background:#622e4b;color:white;border:0;border-radius:6px;font:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<style>body{margin:8vh auto;max-width:640px;padding:22px;background:#fbf8f2;color:#372638;font:16px/1.55 system-ui}h1{font:42px/1.1 Georgia}button:disabled{opacity:.45;cursor:not-allowed}button{padding:10px 16px;margin-right:8px;background:#622e4b;color:white;border:0;border-radius:6px;font:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
 <h1>Deploy CredChain</h1><p id="networkDescription">Loading network settings…</p>
 <button id="deploy" disabled>Deploy with MetaMask</button><button id="save">Save deployment</button>
-<pre id="status" role="status"></pre><div id="links"></div><script type="module" src="./deploy.js"></script></html>
+<pre id="status" role="status"></pre><div id="links"></div>
+<h2>Add-on contracts</h2><p>Deploy each add-on once, after the main registries, with the administrator wallet. Add-ons link to the existing CredentialRegistry, so existing credentials are kept.</p>
+<div id="addons"></div><script type="module" src="./deploy.js"></script></html>
 

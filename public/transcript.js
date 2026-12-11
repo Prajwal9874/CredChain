@@ -31,7 +31,8 @@ export function openTranscript(rows,wallet,escape) {
   dialog.querySelector('.instructions').textContent='Choose up to 50 credentials to print or share. The proof bundle includes the selected credential details.'+(missing?' '+missing+' on-chain record(s) lack a matching private proof.':'');
   content.innerHTML=records.map((row,i)=>{
     const p=row.proof;
-    return '<label class="transcript-entry"><input type="checkbox" value="'+i+'" '+(i<limit?'checked':'')+'><span><small>'+escape(p.category)+' · '+escape(row.issued)+'</small><strong>'+escape(p.title)+'</strong><span>'+escape(p.organization)+'</span><span class="transcript-evidence">Issuer '+escape(row.issuerLabel)+'<br>Credential ID '+escape(row.digest)+'</span></span></label>';
+    // Revoked credentials are listed but left unselected.
+    return '<label class="transcript-entry'+(row.revocation?' revoked':'')+'"><input type="checkbox" value="'+i+'" '+(i<limit&&!row.revocation?'checked':'')+'><span><small>'+escape(p.category)+' · '+escape(row.issued)+(row.revocation?' · REVOKED':'')+'</small><strong>'+escape(p.title)+'</strong><span>'+escape(p.organization)+'</span><span class="transcript-evidence">Issuer '+escape(row.issuerLabel)+'<br>Credential ID '+escape(row.digest)+'</span></span></label>';
   }).join('');
   updateSelection();dialog.showModal();
 }
@@ -47,5 +48,6 @@ export async function readProofFile(file,record,hashProof){
   for(let i=0;i<proofs.length;i+=5){
     rows.push(...await Promise.all(proofs.slice(i,i+5).map((proof,j)=>record(ids[i+j],proof))));
   }
-  return {rows,title:'Transcript verified · '+rows.length+' credential'+(rows.length===1?'':'s')};
+  const revoked=rows.filter(r=>r.revocation).length;
+  return {rows,title:'Transcript checked · '+rows.length+' credential'+(rows.length===1?'':'s')+(revoked?' · '+revoked+' revoked':' · all valid')};
 }
