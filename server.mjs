@@ -6,9 +6,10 @@ import { issuanceEvidence } from './lib/evidence.mjs';
 import { verifyEmail } from './lib/identity.mjs';
 import { canonical } from './public/proof.js';
 import { role as issuerRole } from './lib/chain.mjs';
+import { chainConfig } from './lib/network.mjs';
 import { startRuntime } from './lib/runtime.mjs';
 
-const {live,evm,wallets,store,students,credentials,config}=await startRuntime();
+const {live,evm,wallets,store,students,credentials,artifacts,config}=await startRuntime();
 const port=Number(process.env.PORT||4387);
 const origin=new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://127.0.0.1:'+port).origin;
 if(!live && !config.preview && new URL(origin).hostname!=='127.0.0.1') throw Error('Local demo sign-in requires a loopback origin.');
@@ -22,6 +23,11 @@ setInterval(()=>{for(const map of [challenges,sessions]) for(const [key,v] of ma
 const textField=(value,max)=>{if(typeof value!=='string'||!value.trim()||value.length>max) throw Error('Check the required fields and their lengths.');return value.trim()};
 const files={'/':'public/index.html','/app.js':'public/app.js','/style.css':'public/style.css','/proof.js':'public/proof.js','/ethers.js':'node_modules/ethers/dist/ethers.min.js'};
 for (const file of ['manifest.webmanifest','icon-192.png','icon-512.png','sw.js','offline.html','edition.css','experience.js','batch.js','transcript.js','wallet-network.js','atlas.css','atrium.jpg']) files['/'+file]='public/'+file;
+const setupNetwork=config.preview?chainConfig().publicNetwork:null;
+if(setupNetwork){
+  files['/setup/']='desktop/deploy.html';
+  files['/setup/deploy.js']='desktop/deploy-browser.js';
+}
 const mime={jpg:'image/jpeg',css:'text/css',js:'text/javascript',webmanifest:'application/manifest+json',png:'image/png',html:'text/html; charset=utf-8'};
 const server=http.createServer(async(req,res)=>{
  try {
@@ -36,6 +42,12 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET' && Object.hasOwn(files,path)){
     res.setHeader('Content-Type',mime[files[path].split('.').pop()]);
     res.end(fs.readFileSync(files[path]));return;
+  }
+  if(req.method==='GET' && path==='/setup' && setupNetwork){
+    res.writeHead(308,{Location:'/setup/'+url.search});return res.end();
+  }
+  if(req.method==='GET' && path==='/setup/artifacts' && setupNetwork){
+    return json({artifacts,network:setupNetwork,deployment:null,hosted:true});
   }
   if(req.method==='GET' && path==='/api/config') return json(config);
   if(req.method!=='POST'||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json')) throw Error('Use the CredChain application origin.');
