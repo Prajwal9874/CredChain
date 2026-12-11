@@ -14,11 +14,13 @@ export const showPdf=digest=>openDocument(digest,{documents:docs,revocations:rev
 export async function record(digest,provided){
   if(!/^0x[0-9a-fA-F]{64}$/.test(digest))throw Error('Enter a 32-byte credential ID beginning with 0x.');
   digest=digest.toLowerCase();
-  const r=await creds.records(digest);
+  // All reads start together; the chain reads share one batched request.
+  const details=provided||!state.auth?Promise.resolve(provided||null):api('details',{digest});
+  details.catch(()=>{});
+  const [r,attached,revocation]=await Promise.all([creds.records(digest),docs?docs.documents(digest):null,readRevocation(revs,digest)]);
   if(r.issuer===ZeroAddress)throw Error('No credential with this ID exists in this registry.');
-  const [attached,revocation]=await Promise.all([docs?docs.documents(digest):null,readRevocation(revs,digest)]);
   const pdf=attached&&attached.sha256Hash!==ZeroHash?attached.sha256Hash:null;
-  const proof=provided||(state.auth?await api('details',{digest}):null);
+  const proof=await details;
   if(proof&&(hashProof(proof)!==digest||proof.student!==r.student.toLowerCase()||proof.issuer!==r.issuer.toLowerCase()||proof.registry!==creds.target.toLowerCase()||proof.chainId!==String(config.chainId)))throw Error('Credential details do not match the on-chain record.');
   const issued=new Date(Number(r.issuedAt)*1000);
   return {digest,proof,pdf,revocation,issuer:r.issuer.toLowerCase(),student:r.student.toLowerCase(),issuerLabel:walletLine(r.issuer),studentLabel:walletLine(r.student),issued:issued.toUTCString(),issuedLocal:issued.toLocaleString()};

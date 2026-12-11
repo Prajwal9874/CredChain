@@ -13,7 +13,7 @@ export const submit=label=>'<button class="primary" type="submit">'+label+'</but
 export const panel=inner=>'<section class="panel">'+inner+'</section>';
 
 export const config=await fetch('/api/config').then(r=>r.json());
-const provider=new JsonRpcProvider(location.origin+'/rpc',config.chainId,{staticNetwork:true,batchMaxCount:1,cacheTimeout:-1});
+const provider=new JsonRpcProvider(location.origin+'/rpc',config.chainId,{staticNetwork:true,batchMaxCount:20,cacheTimeout:-1});
 const contract=key=>config.addresses[key]?new Contract(config.addresses[key],config.abis[key],provider):null;
 export const students=contract('students');
 export const creds=contract('credentials');
@@ -21,7 +21,7 @@ export const docs=contract('documents');
 export const revs=contract('revocations');
 export const issuerRole=id('ISSUER_ROLE');
 
-// auth is the signed-in session; roles and ownName come from /api/me on each render.
+// auth is the signed-in session; roles and ownName come from /api/me through accountDetails.
 export const state={auth:JSON.parse(sessionStorage.getItem('cc-session')||'null'),roles:{},ownName:null,generation:0};
 // app.js installs the page renderer here, so modules can re-render without importing the router.
 export const hooks={render:async()=>{}};
@@ -53,7 +53,7 @@ export function updateRoleNavigation(roles={}){
   $('#issueNav').hidden=!roles.issuer;
 }
 export function saveSession(session){
-  if(state.auth?.token!==session?.token||!session){state.ownName=null;state.roles={};updateRoleNavigation()}
+  if(state.auth?.token!==session?.token||!session){state.ownName=null;state.roles={};forgetAccount();updateRoleNavigation()}
   state.auth=session;
   if(session)sessionStorage.setItem('cc-session',JSON.stringify(session));
   else sessionStorage.removeItem('cc-session');
@@ -66,6 +66,29 @@ async function request(path,init){
   return out;
 }
 export const api=(path,body={})=>request('/api/'+path,{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+
+// The signed-in profile and roles rarely change, so pages reuse the last answer and refresh it in the
+// background; if the refresh shows a change, the page is drawn again. Actions that change them call forgetAccount.
+const refreshMs=30000;
+let account=null;
+export function forgetAccount(){account=null}
+export async function accountDetails(){
+  const token=state.auth?.token;
+  if(!token)return null;
+  if(account?.token!==token)account={token,at:0,value:null,pending:null};
+  const entry=account;
+  const load=()=>entry.pending??=api('me').then(value=>{
+    const changed=entry.value!==null&&JSON.stringify(value)!==JSON.stringify(entry.value);
+    entry.value=value;entry.at=Date.now();
+    return changed;
+  }).finally(()=>{entry.pending=null});
+  if(entry.value){
+    if(Date.now()-entry.at>refreshMs)load().then(changed=>{if(changed&&account===entry)hooks.render()},()=>{});
+    return entry.value;
+  }
+  await load();
+  return entry.value;
+}
 export const uploadPdf=async(digest,bytes)=>(await request('/api/document?digest='+digest,{headers:{'Content-Type':'application/pdf'},body:bytes})).sha256;
 
 export async function walletSigner(){

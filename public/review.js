@@ -1,5 +1,5 @@
 // Applications: applicants register or reapply; administrators approve on-chain or reject with a note.
-import {$,esc,data,field,submit,panel,status,wire,api,hooks,students,creds,issuerRole,send} from '/core.js';
+import {$,esc,data,field,submit,panel,status,wire,api,forgetAccount,hooks,students,creds,issuerRole,send} from '/core.js';
 
 const statusLabel={pending:'Awaiting review',approved:'Approved',rejected:'Rejected'};
 
@@ -22,7 +22,7 @@ export function registerPage(body,profile){
       (profile.review_note?'<div class="review-note"><strong>Administrator note</strong><p>'+esc(profile.review_note)+'</p></div>':'')+
       '<p>'+(profile.status==='approved'?'Your access was approved. If it is no longer active, contact the registry administrator.':'Issuance or enrollment becomes available after administrator approval.')+'</p>');
   }
-  wire('#apply','submit',async e=>{await api('apply',data(e.target));await hooks.render()});
+  wire('#apply','submit',async e=>{await api('apply',data(e.target));forgetAccount();await hooks.render()});
 }
 
 export async function reviewPage(body){

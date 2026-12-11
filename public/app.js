@@ -1,5 +1,5 @@
 // Page router. Each workspace lives in its own module.
-import {$,esc,short,data,field,submit,panel,status,wire,api,config,state,hooks,creds,revs,hashProof,walletLine,walletName,updateRoleNavigation,saveSession} from '/core.js';
+import {$,esc,short,data,field,submit,panel,status,wire,api,accountDetails,config,state,hooks,creds,revs,hashProof,walletLine,walletName,updateRoleNavigation,saveSession} from '/core.js';
 import {authView,resumeSignIn} from '/auth.js';
 import {record,display,showEvidence,showPdf,portfolio} from '/records.js';
 import {issuePage} from '/issue.js';
@@ -80,7 +80,7 @@ async function render(){
   if(!Object.hasOwn(pages,route)){location.hash='verify';return}
   let profile=null,roles={},accountError;
   if(state.auth){
-    try{({profile,roles}=await api('me'))}catch(error){accountError=error}
+    try{({profile,roles}=await accountDetails())}catch(error){accountError=error}
   }
   if(gen!==state.generation)return;
   state.roles=roles;
