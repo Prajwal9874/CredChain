@@ -19,6 +19,13 @@ export function previewCertificate(rec,escape,openPdf){
  if(link)link.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;e.preventDefault();dialog.close();openPdf(rec.digest)};
  dialog.showModal();
 }
+// Theme switch: follows the system until the visitor picks one, then remembers it on this device.
+const themeButton=document.querySelector('#theme'),dark=matchMedia('(prefers-color-scheme: dark)');
+const isDark=()=>(document.documentElement.dataset.theme||(dark.matches?'dark':'light'))==='dark';
+const showTheme=()=>{const on=isDark();themeButton.textContent=on?'Light':'Dark';themeButton.setAttribute('aria-label',on?'Switch to light mode':'Switch to dark mode')};
+themeButton.onclick=()=>{const next=isDark()?'light':'dark';document.documentElement.dataset.theme=next;try{localStorage.setItem('cc-theme',next)}catch{}showTheme()};
+dark.addEventListener('change',showTheme);
+showTheme();
 document.querySelector('#printCertificate').onclick=()=>window.print();
 document.querySelector('#closeCertificate').onclick=()=>document.querySelector('#certificate').close();
 

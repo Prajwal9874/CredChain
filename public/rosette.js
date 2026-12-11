@@ -9,7 +9,7 @@ const ring=(steps,radius,wave)=>{
   return d;
 };
 
-export function rosette(digest,{lines=36,steps=720,ink='#0e1512',weight=.45}={}){
+export function rosette(digest,{lines=36,steps=720,ink='currentColor',weight=.45}={}){
   const n=[...String(digest).replace(/^0x/,'').padEnd(8,'0').slice(0,8)].map(c=>parseInt(c,16)||0);
   const p1=5+n[0]%5,p2=13+n[1]%9,p3=11+n[2]%7,turn=.2+(n[3]+1)/40,tilt=n[4]/16*Math.PI;
   let paths='';
