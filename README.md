@@ -63,7 +63,19 @@ The immutable on-chain record binds the salted credential digest to the student,
 
 Administrators approve applications on-chain from **Review applications**, or reject them with a note. The applicant sees the note on **Register** and can correct and resubmit the application. Access itself always comes from the chain; the review status only records the decision.
 
-An issuer can choose **Batch from CSV** on **Issue a credential** to issue up to 50 credentials from one file. The columns are `student`, `category`, `title`, `organization` and `description`. **Download template** gives an example. Every row is checked, including the student's enrollment, before anything is sent. Each credential still needs its own MetaMask confirmation, because the CredentialRegistry issues one at a time. If the batch stops, for example after a rejected confirmation, **Continue** resumes it without issuing duplicates. **Download results CSV** keeps each credential ID.
+**Register** shows applicants where their application stands (submitted, in review, access on-chain) and switches to their workspace by itself once access is granted. **Review applications** notes whether an applicant signed in with a personal mail provider or an address at another domain, as a hint for checking the evidence.
+
+Once an issuer is approved, the institution named in their application appears next to their wallet on every verification result.
+
+An issuer can choose **Batch from CSV** on **Issue a credential** to issue up to 50 credentials from one file. The columns are `student`, `category`, `title`, `organization` and `description`. **Download template** gives an example. **Issue a credential** opens with a checklist: linked wallet, issuing access, and how many credentials the wallet's test ETH covers, with a faucet link when it runs low. Every row is checked, including the student's enrollment, before anything is sent. Each credential still needs its own MetaMask confirmation, because the CredentialRegistry issues one at a time. If the batch stops, for example after a rejected confirmation, **Continue** resumes it without issuing duplicates. **Download results CSV** keeps each credential ID.
+
+## Onboarding without MetaMask
+
+Signing in only needs Google or email. When the account has no linked wallet yet, the sign-in window walks the person through installing MetaMask and creating a wallet, or on a phone opens CredChain inside the MetaMask app. The half-finished sign-in survives a reload of the tab for as long as the sign-in token lasts (about an hour). Linking only asks for a free signature, on any network; Sepolia is needed only for transactions. Someone with no application yet lands on **Register** after linking.
+
+## Test ETH for new issuers
+
+Set `FUNDING_PRIVATE_KEY` to a wallet holding Sepolia ETH and CredChain sends each newly approved issuer `ISSUER_GRANT_ETH` (default 0.05, at most 1) for transaction fees. An issuer who already holds half the grant is skipped, so approving twice does not pay twice. The key is refused on networks other than test networks. Use a wallet that holds nothing else, and top it up from a faucet.
 
 ## Tests
 

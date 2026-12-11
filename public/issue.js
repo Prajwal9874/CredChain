@@ -1,6 +1,6 @@
 // Issuer workspace: one credential at a time, or a reviewed batch from a CSV file.
-import {ZeroAddress,ZeroHash,getAddress,randomBytes,hexlify} from '/ethers.js';
-import {$,esc,data,field,submit,panel,status,wire,api,config,state,creds,docs,students,send,uploadPdf,short} from '/core.js';
+import {ZeroAddress,ZeroHash,getAddress,randomBytes,hexlify,formatEther} from '/ethers.js';
+import {$,esc,data,field,submit,panel,status,wire,api,accountDetails,config,state,creds,docs,students,send,uploadPdf,short} from '/core.js';
 import {record,display,showEvidence} from '/records.js';
 import {sha256,maxPdfBytes} from '/document.js';
 import {parseCsv,downloadCsv} from '/csv.js';
@@ -23,9 +23,28 @@ async function issueProof(proof){
   return {digest,transactionHash};
 }
 
+// The issuer's setup at a glance: wallet, access and what the fee balance covers.
+const faucet=config.chainId===11155111?'https://cloud.google.com/application/web3/faucet/ethereum/sepolia':null;
+async function setupChecklist(target,profile){
+  const me=await accountDetails().catch(()=>null),fees=me?.fees;
+  let money='<li class="off"><b>Fee balance</b>Unavailable right now. Each credential is a small '+esc(config.network.name)+' transaction.</li>';
+  if(fees){
+    const balance=BigInt(fees.balance),each=BigInt(fees.perCredential)||1n,withPdf=each+BigInt(fees.perAttachment);
+    const eth=Number(formatEther(balance)).toLocaleString(undefined,{maximumFractionDigits:4});
+    const help=faucet?' Get free test ETH from a <a href="'+faucet+'" target="_blank" rel="noopener noreferrer">Sepolia faucet</a> for this wallet.':'';
+    money=balance<each
+      ?'<li class="alarm"><b>Not enough test ETH for fees</b>'+eth+' '+esc(config.network.name)+' ETH in this wallet.'+help+'</li>'
+      :'<li class="done"><b>'+eth+' test ETH for fees</b>Enough for about '+(balance/each).toLocaleString()+' credentials, or '+(balance/withPdf).toLocaleString()+' with PDFs.'+(balance<each*10n?help:'')+'</li>';
+  }
+  target.innerHTML='<ol class="history setup-check">'+
+    '<li class="done"><b>Wallet linked</b><span class="mono">'+esc(short(state.auth.wallet))+'</span></li>'+
+    '<li class="done"><b>Issuing access</b>'+esc(profile?.organization||'Approved issuer')+'</li>'+money+'</ol>';
+}
+
 export function issuePage(body,profile){
-  body.innerHTML='<div class="tabs issue-tabs"><button data-mode="single" class="'+(mode==='single'?'on':'')+'" aria-pressed="'+(mode==='single')+'">One credential</button><button data-mode="batch" class="'+(mode==='batch'?'on':'')+'" aria-pressed="'+(mode==='batch')+'">Batch from CSV</button></div><div id="issueBody"></div>';
+  body.innerHTML='<div id="setupCheck"></div><div class="tabs issue-tabs"><button data-mode="single" class="'+(mode==='single'?'on':'')+'" aria-pressed="'+(mode==='single')+'">One credential</button><button data-mode="batch" class="'+(mode==='batch'?'on':'')+'" aria-pressed="'+(mode==='batch')+'">Batch from CSV</button></div><div id="issueBody"></div>';
   body.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;issuePage(body,profile)});
+  void setupChecklist($('#setupCheck'),profile);
   if(mode==='batch')batchForm($('#issueBody'),profile);
   else singleForm($('#issueBody'),profile);
 }
