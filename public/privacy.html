@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#302332">
+  <title>Privacy Policy | CredChain</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/edition.css">
+  <link rel="stylesheet" href="/atlas.css">
+  <link rel="icon" href="/icon-192.png">
+</head>
+<body>
+  <header><a class="brand" href="/"><i class="mark" aria-hidden="true">◇</i>CredChain</a></header>
+  <main style="margin:auto;max-width:850px">
+    <section class="panel">
+      <h1>Privacy Policy</h1>
+      <p>CredChain issues and verifies academic credentials on the Sepolia test network. Public verification can be used without an account.</p>
+      <h2>Sign-in and wallet linking</h2>
+      <p>If you choose Google sign-in, Google sends basic identity information to Supabase Auth. CredChain uses the verified email address and the Supabase account identifier to sign you in, associate your Google and email sign-in methods when they use the same verified address, and identify the owner of a wallet link. CredChain does not request access to Gmail, Drive, or contacts.</p>
+      <p>When you connect MetaMask, CredChain checks a signed challenge to establish that you control the wallet. Supabase stores the account identifier, verified email, public wallet address, and verification timestamps for the link. Supabase handles the authentication session. CredChain uses the access token to check the verified account and does not store Google access or refresh tokens in its application database.</p>
+      <h2>Applications and credentials</h2>
+      <p>If you apply for student or issuer access, CredChain stores the name, organization, email address, and supporting information you submit. Registry administrators can see these applications to approve access. Private credential details are stored in Supabase and are available to the credential holder and issuing account. Sharing a proof file or transcript bundle shares the details included in that file with its recipient.</p>
+      <p>Sepolia records public wallet addresses, role and enrollment changes, credential hashes, and issuance timestamps. These records are visible through public chain explorers and cannot be edited or deleted by CredChain. Names, email addresses, and credential descriptions are kept off-chain.</p>
+      <h2>Services and storage</h2>
+      <p>Render hosts the website and API, Supabase provides authentication and database storage, and Google handles Google account sign-in. Requests to Sepolia and its explorer disclose the public chain data being queried. CredChain uses browser storage to complete sign-in and maintain a workspace session.</p>
+      <h2>Contact and account requests</h2>
+      <p>For questions about your data or a request to access, correct, or delete your off-chain account data, email <a href="mailto:adwaithmohan42@gmail.com">adwaithmohan42@gmail.com</a>. You can remove CredChain's access from your <a href="https://myaccount.google.com/connections">Google Account connections</a>.</p>
+    </section>
+  </main>
+</body>
+</html>

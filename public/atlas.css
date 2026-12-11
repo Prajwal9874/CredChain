@@ -16,3 +16,5 @@ header .account{min-width:0;max-width:min(34vw,220px);overflow:hidden;text-overf
 .chain-evidence:not(:empty){margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}.chain-evidence h4{margin:0}
 
 .auth-method-note{display:block;margin:6px 0 14px}#auth #google{width:100%}#auth #email{margin-top:16px}
+
+.main-area{min-width:0}.site-footer{padding:0 clamp(18px,3vw,50px) 20px}.site-footer a{color:#694354}
