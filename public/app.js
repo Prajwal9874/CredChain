@@ -131,3 +131,5 @@ $('#close').onclick=()=>$('#dialog').close();
 window.addEventListener('hashchange',render);
 await render();
 await resumeSignIn();
+// While the tab is open, check now and then whether access changed, so an approval shows up without a click.
+setInterval(()=>{if(state.auth&&document.visibilityState==='visible')accountDetails().catch(()=>{})},30000);

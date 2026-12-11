@@ -78,7 +78,9 @@ export async function accountDetails(){
   if(account?.token!==token)account={token,at:0,value:null,pending:null};
   const entry=account;
   const load=()=>entry.pending??=api('me').then(value=>{
-    const changed=entry.value!==null&&JSON.stringify(value)!==JSON.stringify(entry.value);
+    // Fee estimates move with every block; only a change of profile or roles redraws the page.
+    const key=v=>JSON.stringify([v.profile,v.roles]);
+    const changed=entry.value!==null&&key(value)!==key(entry.value);
     entry.value=value;entry.at=Date.now();
     return changed;
   }).finally(()=>{entry.pending=null});
@@ -91,11 +93,14 @@ export async function accountDetails(){
 }
 export const uploadPdf=async(digest,bytes)=>(await request('/api/document?digest='+digest,{headers:{'Content-Type':'application/pdf'},body:bytes})).sha256;
 
-export async function walletSigner(){
-  const ethereum=window.ethereum?.providers?.find(p=>p.isMetaMask)||window.ethereum;
-  if(!ethereum?.isMetaMask)throw Error('Open CredChain in a browser with the MetaMask extension.');
+// The MetaMask provider in this browser, or null when there is none yet.
+export const metaMask=()=>{const e=window.ethereum;return e?.providers?.find(p=>p.isMetaMask)||(e?.isMetaMask?e:null)};
+// Signing a message works on any network; only transactions need the registry's network.
+export async function walletSigner({network=true}={}){
+  const ethereum=metaMask();
+  if(!ethereum)throw Error('Install MetaMask in this browser, then try again.');
   await ethereum.request({method:'eth_requestAccounts'});
-  await switchWalletNetwork(ethereum,config.network);
+  if(network)await switchWalletNetwork(ethereum,config.network);
   return new BrowserProvider(ethereum).getSigner();
 }
 // Sends a transaction from the signed-in wallet and waits for it to be mined.

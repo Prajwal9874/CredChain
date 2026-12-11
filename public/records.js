@@ -10,6 +10,14 @@ let shown=[];
 
 export const showPdf=digest=>openDocument(digest,{documents:docs,revocations:revs,network:config.network,evidence:d=>api('document-evidence',{digest:d}),escape:esc});
 
+// The institution an issuing wallet was approved for, asked once per wallet; null when unknown.
+const institutions=new Map();
+function institutionOf(wallet){
+  wallet=wallet.toLowerCase();
+  if(!institutions.has(wallet))institutions.set(wallet,api('issuers',{wallets:[wallet]}).then(names=>names[wallet]||null,()=>{institutions.delete(wallet);return null}));
+  return institutions.get(wallet);
+}
+
 // Reads a credential from the chain and checks any proof against it.
 export async function record(digest,provided){
   if(!/^0x[0-9a-fA-F]{64}$/.test(digest))throw Error('Enter a 32-byte credential ID beginning with 0x.');
@@ -20,10 +28,10 @@ export async function record(digest,provided){
   const [r,attached,revocation]=await Promise.all([creds.records(digest),docs?docs.documents(digest):null,readRevocation(revs,digest)]);
   if(r.issuer===ZeroAddress)throw Error('No credential with this ID exists in this registry.');
   const pdf=attached&&attached.sha256Hash!==ZeroHash?attached.sha256Hash:null;
-  const proof=await details;
+  const [proof,institution]=await Promise.all([details,institutionOf(r.issuer)]);
   if(proof&&(hashProof(proof)!==digest||proof.student!==r.student.toLowerCase()||proof.issuer!==r.issuer.toLowerCase()||proof.registry!==creds.target.toLowerCase()||proof.chainId!==String(config.chainId)))throw Error('Credential details do not match the on-chain record.');
   const issued=new Date(Number(r.issuedAt)*1000);
-  return {digest,proof,pdf,revocation,issuer:r.issuer.toLowerCase(),student:r.student.toLowerCase(),issuerLabel:walletLine(r.issuer),studentLabel:walletLine(r.student),issued:issued.toUTCString(),issuedLocal:issued.toLocaleString()};
+  return {digest,proof,pdf,revocation,issuer:r.issuer.toLowerCase(),student:r.student.toLowerCase(),institution,issuerLabel:(institution?institution+' · ':'')+walletLine(r.issuer),studentLabel:walletLine(r.student),issued:issued.toUTCString(),issuedLocal:issued.toLocaleString()};
 }
 
 function actions(rec){
@@ -50,7 +58,7 @@ function sheet(rec){
   return '<article class="sheet'+(r?' is-revoked':'')+'" data-record="'+rec.digest+'"><div class="sheet-top"><div class="sheet-copy">'+
     '<p class="verdict" role="'+(r?'alert':'status')+'">'+esc(verdict)+'</p>'+
     '<h3 class="sheet-title">'+esc(p?.title||'Credential on record')+'</h3>'+
-    (p?'<p class="sheet-sub">'+esc(p.organization)+' · '+esc(p.category)+'</p>'+(p.description?'<p>'+esc(p.description)+'</p>':''):'<p class="sheet-sub">Private details stay with the holder until they share the proof.</p>')+
+    (p?'<p class="sheet-sub">'+esc(p.organization)+' · '+esc(p.category)+'</p>'+(p.description?'<p>'+esc(p.description)+'</p>':''):'<p class="sheet-sub">'+(rec.institution?'Issued by '+esc(rec.institution)+'. ':'')+'Private details stay with the holder until they share the proof.</p>')+
     details(rec)+'</div>'+
     '<div class="field">'+rosette(rec.digest)+'<span class="field-tag">Status<b>'+label+'</b></span><span class="field-id">Pattern drawn from<br>'+esc(short(rec.digest))+'</span></div></div>'+
     '<ol class="history">'+step('done','Issued',rec.issuedLocal)+

@@ -31,3 +31,7 @@ services:
         sync: false
       - key: CLIENT_IP_HEADER
         value: x-forwarded-for
+      - key: FUNDING_PRIVATE_KEY
+        sync: false
+      - key: ISSUER_GRANT_ETH
+        sync: false

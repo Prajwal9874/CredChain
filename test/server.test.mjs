@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { BrowserProvider, Contract, Wallet, hexlify, randomBytes, id } from 'ethers';
+import { BrowserProvider, Contract, Wallet, hexlify, randomBytes, id, parseEther } from 'ethers';
 import ganache from 'ganache';
 import { compile, deploy, deployAddon, role } from '../lib/chain.mjs';
 import { createApp } from '../lib/app.mjs';
@@ -9,6 +9,7 @@ import { identityStore } from '../lib/identity.mjs';
 import { documentStore, cleanupDocuments, pdfHash } from '../lib/document.mjs';
 import { cleanupDrafts } from '../lib/drafts.mjs';
 import { defaultLimits } from '../lib/limits.mjs';
+import { fundingWallet, grantAmount } from '../lib/funding.mjs';
 import { canonical } from '../public/proof.js';
 import { startSupabase } from './support/supabase.mjs';
 
@@ -45,13 +46,13 @@ after(async()=>{
 });
 
 // Starts a CredChain server; a second call with the same store simulates a restart.
-async function startApp(limits=defaultLimits){
+async function startApp(limits=defaultLimits,extra={}){
   let app;
   const server=http.createServer((req,res)=>app(req,res));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   servers.push(server);
   const origin='http://127.0.0.1:'+server.address().port;
-  app=createApp({store,pdfStore,...chain,config,origin,env,limits});
+  app=createApp({store,pdfStore,...chain,config,origin,env,limits,...extra});
   async function call(path,body={},token,type='application/json'){
     const res=await fetch(origin+path,{method:'POST',headers:{Origin:origin,'Content-Type':type,Authorization:'Bearer '+(token||'')},body:type==='application/json'?JSON.stringify(body):body});
     return {status:res.status,body:await res.json()};
@@ -173,6 +174,39 @@ test('administrators reject with a note, applicants resubmit, approval follows t
   assert.match((await app.call('/api/review',{wallet,decision:'rejected',note:'Too late'},admin)).body.error,/Deactivate/);
   assert.equal((await app.call('/api/review',{wallet,decision:'approved'},admin)).status,200);
   assert.equal((await app.call('/api/me',{},student)).body.profile.status,'approved');
+});
+
+test('new issuers get test ETH, a fee outlook and a public institution name',async()=>{
+  const app=await startApp(defaultLimits,{funder:signers[3]});
+  const admin=await app.signIn(0,'admin');
+  // A brand-new wallet with no ETH, signing in with an institutional address.
+  const newcomer=Wallet.createRandom();
+  const accessToken=supabase.user('00000000-0000-4000-8000-000000000009','registrar@riverside.edu');
+  const challenge=await app.call('/api/challenge',{wallet:newcomer.address,accessToken});
+  const token=(await app.call('/api/login',{nonce:challenge.body.nonce,signature:await newcomer.signMessage(challenge.body.message)})).body.token;
+  assert.equal((await app.call('/api/apply',{kind:'Issuer',name:'Registrar',organization:'Riverside Institute',evidence:'Registrar office'},token)).status,200);
+
+  const listed=(await app.call('/api/applications',{},admin)).body.find(p=>p.wallet===newcomer.address.toLowerCase());
+  assert.deepEqual(listed.emailKind,{domain:'riverside.edu',personal:false});
+  const wallet=newcomer.address.toLowerCase();
+  assert.deepEqual((await app.call('/api/issuers',{wallets:[wallet]})).body,{[wallet]:null},'no name before access is granted');
+
+  await (await chain.credentials.connect(signers[0]).grantRole(role,newcomer.address)).wait();
+  const approved=await app.call('/api/review',{wallet,decision:'approved'},admin);
+  assert.equal(approved.status,200);
+  assert.match(approved.body.funding.transactionHash,/^0x[0-9a-f]{64}$/);
+  assert.equal(await provider.getBalance(newcomer.address),parseEther('0.05'));
+  assert.match((await app.call('/api/review',{wallet,decision:'approved'},admin)).body.funding.skipped,/already has/,'a second approval does not pay again');
+
+  assert.deepEqual((await app.call('/api/issuers',{wallets:[wallet]})).body,{[wallet]:'Riverside Institute'});
+  assert.match((await app.call('/api/issuers',{wallets:[]})).body.error,/between 1 and 25/);
+  const fees=(await app.call('/api/me',{},token)).body.fees;
+  assert.equal(fees.balance,parseEther('0.05').toString());
+  assert.ok(BigInt(fees.perCredential)>0n);
+  assert.equal((await app.call('/api/me',{},admin)).body.fees,null,'only issuers get a fee outlook');
+  assert.throws(()=>fundingWallet({FUNDING_PRIVATE_KEY:keys[3]},provider,1),/only allowed on test networks/,'never on mainnet');
+  assert.equal(fundingWallet({},provider,11155111),null);
+  assert.throws(()=>grantAmount({ISSUER_GRANT_ETH:'5'}),/at most 1/);
 });
 
 test('only the issuing wallet uploads PDFs, and unattached uploads are cleaned up',async()=>{

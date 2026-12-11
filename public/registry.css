@@ -234,3 +234,20 @@ dialog::backdrop{background:var(--scrim)}
  .transcript-box .actions,.transcript-box output,.transcript-box button,.transcript-box input,.transcript-box .instructions,.transcript-entry:not(:has(input:checked)){display:none!important}
  .transcript-entry{break-inside:avoid;background:#fff}
 }
+
+/* Onboarding */
+.history li.now:before{border-top:3px solid var(--ink);right:50%}
+.history li.now b:after{content:" ·  now";font-weight:400;color:var(--muted)}
+.setup-check{margin:8px 0 4px}
+.setup-check li .mono{display:block}
+.setup-check a,.form-note a{color:var(--ink)}
+.form-note{font-size:14px;margin:4px 0 16px}
+.form-note .link{font-size:14px}
+ol.setup{list-style:none;counter-reset:step;margin:16px 0;padding:0;border-top:1px solid var(--rule)}
+ol.setup li{counter-increment:step;position:relative;padding:12px 0 12px 28px;border-bottom:1px solid var(--rule);font-size:14px;color:var(--muted)}
+ol.setup li:before{content:counter(step);position:absolute;left:0;top:12px;font:500 15px var(--serif);color:var(--ink)}
+ol.setup b{display:block;color:var(--ink);font-weight:500}
+ol.setup a{color:var(--ink)}
+#auth .link{margin-top:12px;font-size:14px;color:var(--muted)}
+.email-kind{font-size:14px;color:var(--ink)}
+.email-kind.personal{color:var(--alarm)}

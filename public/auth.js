@@ -1,6 +1,6 @@
 // Sign-in: Supabase Google or email (PKCE), then a one-time MetaMask signature to link the wallet.
 import {randomBytes,hexlify} from '/ethers.js';
-import {$,esc,data,field,submit,status,wire,api,config,state,hooks,saveSession,walletLine,walletSigner} from '/core.js';
+import {$,esc,data,field,submit,status,wire,api,accountDetails,config,state,hooks,saveSession,walletLine,walletSigner,metaMask} from '/core.js';
 
 const oauthKey='cc-auth-pkce';
 const routes=['#verify','#register','#portfolio','#issue','#review'];
@@ -8,6 +8,8 @@ const routes=['#verify','#register','#portfolio','#issue','#review'];
 export function authView(){
   const dialog=$('#dialog');if(!dialog.open)dialog.showModal();
   const auth=state.auth,box=$('#auth');
+  const pending=!auth&&pendingLink();
+  if(pending)return linkWalletView(pending);
   box.innerHTML=auth?(auth.email?'<p>Signed in as <strong>'+esc(auth.email)+'</strong></p>':'')+'<p>Linked wallet</p><p class="mono">'+esc(walletLine(auth.wallet))+'</p><button id="logout">Sign out</button>':
     '<p>Sign in to open your workspace. Connect MetaMask the first time to link your wallet.</p>'+
     '<button class="primary" id="google" '+(config.supabase.google?'':'disabled')+'>Continue with Google</button>'+
@@ -40,18 +42,67 @@ async function completeIdentitySignIn(accessToken){
   if(!accessToken)throw Error('The sign-in session could not be completed.');
   const session=await api('session',{accessToken});
   if(!session.walletRequired)return finishSignIn(session);
-  $('#auth').innerHTML='<p>Connect MetaMask and sign once to link your wallet to this account.</p><button class="primary" id="connectWallet">Connect MetaMask</button><p id="authStatus" role="status"></p>';
-  wire('#connectWallet','click',()=>connectVerifiedWallet(accessToken));
+  keepPendingLink(accessToken);
+  linkWalletView(accessToken);
+}
+
+// A signed-in person who still has to link a wallet keeps that step across a reload in this tab,
+// for example after installing MetaMask, until the sign-in token expires.
+const pendingKey='cc-pending-link';
+function keepPendingLink(accessToken){
+  let expiresAt=Date.now()+50*60*1000;
+  try{expiresAt=Math.min(expiresAt,JSON.parse(atob(accessToken.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000-60000)}catch{}
+  sessionStorage.setItem(pendingKey,JSON.stringify({accessToken,expiresAt}));
+}
+function pendingLink(){
+  let pending=null;
+  try{pending=JSON.parse(sessionStorage.getItem(pendingKey)||'null')}catch{}
+  if(pending&&pending.expiresAt>Date.now()&&typeof pending.accessToken==='string')return pending.accessToken;
+  sessionStorage.removeItem(pendingKey);
+  return null;
+}
+
+const onPhone=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
+let watcher=null;
+// Shows the connect button when MetaMask is present, and a short setup guide when it is not.
+function linkWalletView(accessToken){
+  clearInterval(watcher);
+  const box=$('#auth');
+  if(metaMask()){
+    box.innerHTML='<p>Last step: connect MetaMask and sign once to link your wallet to this account. Signing is free and sends nothing.</p><button class="primary" id="connectWallet">Connect MetaMask</button><p id="authStatus" role="status"></p>';
+    wire('#connectWallet','click',()=>connectVerifiedWallet(accessToken));
+    startOver(box);
+    return;
+  }
+  const appLink='https://metamask.app.link/dapp/'+location.host+location.pathname;
+  box.innerHTML='<p>CredChain keeps your records under a wallet address, and MetaMask holds that wallet. It takes a few minutes to set up.</p>'+
+    '<ol class="setup">'+(onPhone()
+      ?'<li><b>Install the MetaMask app</b>from the App Store or Google Play.</li><li><b>Create a wallet</b>Write down the recovery phrase and keep it offline. CredChain never asks for it.</li><li><b>Open CredChain inside MetaMask</b>Use the button below, then sign in again there.</li>'
+      :'<li><b>Install MetaMask</b>Add the extension from <a href="https://metamask.io/download/" target="_blank" rel="noopener noreferrer">metamask.io/download</a>.</li><li><b>Create a wallet</b>Write down the recovery phrase and keep it offline. CredChain never asks for it.</li><li><b>Come back to this tab</b>Reload it if the connect button does not appear on its own. You stay signed in.</li>')+
+    '</ol><div class="actions">'+(onPhone()?'<a class="button primary" href="'+esc(appLink)+'">Open in MetaMask app</a>':'<a class="button primary" href="https://metamask.io/download/" target="_blank" rel="noopener noreferrer">Get MetaMask</a><button id="reloadForWallet">I’ve installed it</button>')+'</div><p id="authStatus" role="status"></p>';
+  startOver(box);
+  wire('#reloadForWallet','click',async()=>{if(metaMask())linkWalletView(accessToken);else location.reload()});
+  // Some browsers add MetaMask to open pages without a reload.
+  watcher=setInterval(()=>{if(!$('#dialog').open)clearInterval(watcher);else if(metaMask())linkWalletView(accessToken)},1000);
+}
+// Leaves the half-finished sign-in, for example to use another Google or email account.
+function startOver(box){
+  box.insertAdjacentHTML('beforeend','<button class="link" id="startOver" type="button">Sign in with a different account</button>');
+  $('#startOver').onclick=()=>{clearInterval(watcher);sessionStorage.removeItem(pendingKey);authView()};
 }
 async function connectVerifiedWallet(accessToken){
-  const signer=await walletSigner(),wallet=await signer.getAddress();
+  const signer=await walletSigner({network:false}),wallet=await signer.getAddress();
   const challenge=await api('challenge',{wallet,accessToken});
   const signature=await signer.signMessage(challenge.message);
   await finishSignIn(await api('login',{nonce:challenge.nonce,signature}));
 }
 async function finishSignIn(session){
+  sessionStorage.removeItem(pendingKey);
   saveSession(session);
   $('#dialog').close();
+  // Someone with no application and no access yet goes straight to the application form.
+  const me=await accountDetails().catch(()=>null);
+  if(me&&!me.profile&&!Object.values(me.roles||{}).some(Boolean)&&location.hash!=='#register'){location.hash='register';return}
   await hooks.render();
 }
 async function createAuthFlow(method){
@@ -72,7 +123,10 @@ async function startGoogleSignIn(){
 export async function resumeSignIn(){
   const url=new URL(location.href);
   const method=url.searchParams.get('oauth');
-  if(!['google','email'].includes(method))return;
+  if(!['google','email'].includes(method)){
+    if(!state.auth&&pendingLink())authView();
+    return;
+  }
   const code=url.searchParams.get('code');
   const storage=method==='email'?localStorage:sessionStorage;
   let flow;
