@@ -104,7 +104,26 @@ test('the read proxy only reads CredChain contracts',async()=>{
   const code=await app.call('/rpc',{id:3,jsonrpc:'2.0',method:'eth_getCode',params:[wallets[3].address,'latest']});
   assert.match(code.body.error,/Only CredChain/);
   assert.match((await app.call('/rpc',{method:'eth_sendRawTransaction',params:['0x00']})).body.error,/Unsupported/);
-  assert.match((await app.call('/rpc',[{method:'eth_chainId'}])).body.error,/Unsupported/,'batches are refused');
+  const batch=await app.call('/rpc',[{id:4,jsonrpc:'2.0',method:'eth_call',params:[{to:config.addresses.credentials,data},'latest']},{id:5,jsonrpc:'2.0',method:'eth_call',params:[{to:wallets[3].address,data},'latest']},{id:6,jsonrpc:'2.0',method:'eth_sendRawTransaction',params:['0x00']}]);
+  assert.equal(batch.status,200,'batches are read call by call');
+  assert.equal(batch.body[0].result,ok.body.result);
+  assert.match(batch.body[1].error.message,/Only CredChain/);
+  assert.match(batch.body[2].error.message,/Unsupported/);
+  assert.match((await app.call('/rpc',[])).body.error,/between 1 and 50/,'empty batches are refused');
+});
+
+test('static files are compressed and revalidated by ETag',async()=>{
+  const app=await startApp();
+  const plain=await fetch(app.origin+'/ethers.js',{headers:{'Accept-Encoding':'identity'}});
+  const size=(await plain.arrayBuffer()).byteLength;
+  const etag=plain.headers.get('etag');
+  assert.ok(etag,'an ETag is sent');
+  assert.equal(plain.headers.get('cache-control'),'no-cache');
+  const packed=await new Promise((resolve,reject)=>http.get(app.origin+'/ethers.js',{headers:{'Accept-Encoding':'br, gzip'}},res=>{let n=0;res.on('data',c=>n+=c.length).on('end',()=>resolve({encoding:res.headers['content-encoding'],n}))}).on('error',reject));
+  assert.equal(packed.encoding,'br');
+  assert.ok(packed.n<size/2,'brotli at least halves the library');
+  const again=await fetch(app.origin+'/ethers.js',{headers:{'If-None-Match':etag}});
+  assert.equal(again.status,304,'an unchanged file is only confirmed');
 });
 
 test('rate limits return 429 and cached evidence does not count',async()=>{
