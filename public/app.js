@@ -9,15 +9,15 @@ import {openTranscript,readProofFile} from '/transcript.js';
 import '/experience.js';
 
 const pages={
-  register:['REGISTRY ACCESS','Register','Apply for student enrollment or issuer access.'],
-  verify:['PUBLIC VERIFIER','Verify a credential','Check academic records against the registry and trace them to the issuing wallet.'],
-  portfolio:['STUDENT WORKSPACE','My portfolio','Manage your enrollment and download proofs to share with evaluators.'],
-  issue:['ISSUER WORKSPACE','Issue a credential','Record a course, internship or certification for an enrolled student.'],
-  review:['ADMINISTRATION','Review applications','Check identities and evidence before granting registry permissions.']
+  register:['','Register','Apply for student enrollment or issuer access.'],
+  verify:['','Verify a credential','Check academic records against the registry and trace them to the issuing wallet.'],
+  portfolio:['','My portfolio','Manage your enrollment and download proofs to share with evaluators.'],
+  issue:['','Issue a credential','Record a course, internship or certification for an enrolled student.'],
+  review:['','Review applications','Check identities and evidence before granting registry permissions.']
 };
 let tab='digest';
 
-const hero=(page,eyebrow,title,sub)=>'<section class="hero" data-page="'+page+'"><div><span class="eyebrow">'+eyebrow+'</span><h1>'+title+'</h1><p>'+sub+'</p></div></section>';
+const hero=(page,eyebrow,title,sub)=>'<section class="hero" data-page="'+page+'"><div><h1>'+title+'</h1><p>'+sub+'</p></div></section>';
 
 function verifyForm(){
   const names={digest:'Credential ID',wallet:'Student wallet',file:'Proof file',batch:'Batch check'};
@@ -62,7 +62,7 @@ async function portfolioPage(body,profile,gen){
   body.querySelector('.panel').classList.add('wallet-card');
   await portfolio(wallet);
   if(gen!==state.generation||!await creds.count(wallet))return;
-  body.querySelector('.wallet-card').insertAdjacentHTML('beforeend','<div class="actions" style="margin-top:16px"><button id="buildTranscript">Build transcript</button></div>');
+  body.querySelector('.wallet-card').insertAdjacentHTML('beforeend','<div class="actions"><button id="buildTranscript">Build transcript</button></div>');
   wire('#buildTranscript','click',async()=>{
     const count=Number(await creds.count(wallet)),rows=[];
     for(let end=count;end>0;end-=5){

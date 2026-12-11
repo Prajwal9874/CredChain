@@ -1,9 +1,10 @@
 // Reading, showing and acting on individual credential records.
 import {ZeroAddress,ZeroHash,getAddress} from '/ethers.js';
-import {$,esc,panel,status,wire,api,config,state,creds,docs,revs,students,hashProof,walletLine,send,uploadPdf} from '/core.js';
+import {$,esc,short,panel,status,wire,api,config,state,creds,docs,revs,students,hashProof,walletLine,send,uploadPdf} from '/core.js';
 import {previewCertificate} from '/experience.js';
 import {openDocument,documentLink,sha256,maxPdfBytes} from '/document.js';
 import {readRevocation,revocationNotice,revokeForm} from '/revocation.js';
+import {rosette} from '/rosette.js';
 
 let shown=[];
 
@@ -34,18 +35,39 @@ function actions(rec){
     (revs&&!rec.revocation&&(issuing||roles.administrator)?'<button class="danger-outline" data-revoke="'+d+'">Revoke</button>':'')+
     '</div>';
 }
+const details=rec=>'<dl>'+[['Issued',rec.issuedLocal],['Issuer',rec.issuerLabel],['Student',rec.studentLabel],['Credential ID',rec.digest]].map(([k,v])=>'<dt>'+k+'</dt><dd class="mono">'+esc(v)+'</dd>').join('')+'</dl>';
+const tail=rec=>actions(rec)+'<div class="record-action"></div><div class="chain-evidence" aria-live="polite"></div>';
+
+// A single result gets the full record sheet: verdict, details, the credential's rosette and its history.
+function sheet(rec){
+  const p=rec.proof,r=rec.revocation;
+  const verdict=r?'Revoked on '+r.revokedAt.toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'})+'. '+r.reason+'.'
+    :p?'Authentic. The details match the registry entry.':'Recorded on the registry. Load the proof file to see its details.';
+  const label=r?'Revoked':p?'Verified':'On record';
+  const step=(cls,title,text)=>'<li class="'+cls+'"><b>'+title+'</b>'+esc(text)+'</li>';
+  return '<article class="sheet'+(r?' is-revoked':'')+'" data-record="'+rec.digest+'"><div class="sheet-top"><div class="sheet-copy">'+
+    '<p class="verdict" role="'+(r?'alert':'status')+'">'+esc(verdict)+'</p>'+
+    '<h3 class="sheet-title">'+esc(p?.title||'Credential on record')+'</h3>'+
+    (p?'<p class="sheet-sub">'+esc(p.organization)+' · '+esc(p.category)+'</p>'+(p.description?'<p>'+esc(p.description)+'</p>':''):'<p class="sheet-sub">Private details stay with the holder until they share the proof.</p>')+
+    details(rec)+'</div>'+
+    '<div class="field">'+rosette(rec.digest)+'<span class="field-tag">Status<b>'+label+'</b></span><span class="field-id">Pattern drawn from<br>'+esc(short(rec.digest))+'</span></div></div>'+
+    '<ol class="history">'+step('done','Issued',rec.issuedLocal)+
+    step(rec.pdf?'done':'off',rec.pdf?'Certificate PDF attached':'No certificate PDF',rec.pdf?'Fingerprint stored on the chain':'Nothing attached to this credential')+
+    (r?step('alarm','Revoked',r.reason+' · '+r.revokedAt.toLocaleString()):step('off','Not revoked','Checked '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})))+
+    '</ol>'+tail(rec)+'</article>';
+}
 function card(rec){
+  if(shown.length===1)return sheet(rec);
   const p=rec.proof;
   const tag=rec.revocation?'<span class="tag revoked">Revoked</span>':'<span class="tag">'+(p?'Proof matched':'On-chain record')+'</span>';
-  return '<article class="item'+(rec.revocation?' is-revoked':'')+'" data-record="'+rec.digest+'">'+tag+'<h3 style="margin-top:12px">'+esc(p?.title||'Credential provenance')+'</h3>'+
+  return '<article class="item'+(rec.revocation?' is-revoked':'')+'" data-record="'+rec.digest+'"><div class="thumb">'+rosette(rec.digest,{lines:10,steps:200,weight:2.2})+'</div>'+tag+'<h3>'+esc(p?.title||'Credential provenance')+'</h3>'+
     (rec.revocation?revocationNotice(rec.revocation,esc,walletLine):'')+
     (p?'<p>'+esc(p.category)+' · '+esc(p.organization)+'</p><p>'+esc(p.description)+'</p>':'<p>Upload the holder’s proof file to match its private details.</p>')+
-    '<dl>'+[['Issued',rec.issuedLocal],['Issuer',rec.issuerLabel],['Student',rec.studentLabel],['Credential ID',rec.digest]].map(([k,v])=>'<dt>'+k+'</dt><dd class="mono">'+esc(v)+'</dd>').join('')+'</dl>'+
-    actions(rec)+'<div class="record-action"></div><div class="chain-evidence" aria-live="polite"></div></article>';
+    details(rec)+tail(rec)+'</article>';
 }
 
 export async function showEvidence(button,transactionHash){
-  const target=button.closest('.item').querySelector('.chain-evidence');
+  const target=button.closest('[data-record]').querySelector('.chain-evidence');
   button.disabled=true;
   target.textContent='Reading block and transaction…';
   try{
