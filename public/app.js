@@ -53,8 +53,8 @@ function hero(page,k,title,sub){
 function panel(inner){return '<section class="panel">'+inner+'</section>'}
 function authView(){
  const dialog=$('#dialog');if(!dialog.open)dialog.showModal();
- const a=$('#auth');a.innerHTML=auth?(auth.email?'<p>Signed in as <strong>'+esc(auth.email)+'</strong></p>':'')+'<p>Connected wallet</p><p class="mono">'+esc(walletLine(auth.wallet))+'</p><button id="logout">Sign out</button>':
- '<p>Sign in, then connect MetaMask to open your workspace.</p>'+
+ const a=$('#auth');a.innerHTML=auth?(auth.email?'<p>Signed in as <strong>'+esc(auth.email)+'</strong></p>':'')+'<p>Linked wallet</p><p class="mono">'+esc(walletLine(auth.wallet))+'</p><button id="logout">Sign out</button>':
+ '<p>Sign in to open your workspace. Connect MetaMask the first time to link your wallet.</p>'+
  '<button class="primary" id="google" '+(config.supabase.google?'':'disabled')+'>Continue with Google</button>'+
  (config.supabase.google?'':'<small class="auth-method-note">Google sign-in is awaiting provider setup.</small>')+
  '<form id="email">'+field('Email address','email','type="email" autocomplete="email"')+submit('Send sign-in email')+'</form>'+
@@ -72,20 +72,33 @@ function authView(){
    localStorage.removeItem(oauthKey);
    throw error;
   }
-  $('#otp').innerHTML='<form id="code">'+field('Code from your email','code','autocomplete="one-time-code"')+submit('Connect wallet')+'</form>';
+  $('#otp').innerHTML='<form id="code">'+field('Code from your email','code','autocomplete="one-time-code"') +submit('Sign in')+'</form>';
   status('Check your inbox. Open the sign-in link in this browser, or enter the code if the email includes one.',false,$('#authStatus'));
   wire('#code','submit',async e=>{
    const {access_token}=await supa('verify',{email,token:data(e.target).code,type:'email'});
    localStorage.removeItem(oauthKey);
-   await connectVerifiedWallet(access_token);
+   await completeIdentitySignIn(access_token);
   })
  });
+}
+async function completeIdentitySignIn(accessToken){
+ if(!accessToken)throw Error('The sign-in session could not be completed.');
+ const session=await api('session',{accessToken});
+ if(!session.walletRequired){
+  await finishSignIn(session);
+  return;
+ }
+ $('#auth').innerHTML='<p>Connect MetaMask and sign once to link your wallet to this account.</p><button class="primary" id="connectWallet">Connect MetaMask</button><p id="authStatus" role="status"></p>';
+ wire('#connectWallet','click',()=>connectVerifiedWallet(accessToken));
 }
 async function connectVerifiedWallet(accessToken){
  const signer=await walletSigner(),wallet=await signer.getAddress();
  const challenge=await api('challenge',{wallet,accessToken});
  const signature=await signer.signMessage(challenge.message);
- save(await api('login',{nonce:challenge.nonce,signature}));
+ await finishSignIn(await api('login',{nonce:challenge.nonce,signature}));
+}
+async function finishSignIn(session){
+ save(session);
  $('#dialog').close();
  await render();
 }
@@ -125,9 +138,7 @@ async function resumeSignIn(){
  }
  try{
   const {access_token}=await supa('token?grant_type=pkce',{auth_code:code,code_verifier:flow.verifier});
-  if(!access_token)throw Error('The sign-in session could not be completed.');
-  $('#auth').innerHTML='<p>'+label+' sign-in complete.</p><button class="primary" id="connectWallet">Connect MetaMask</button><p id="authStatus" role="status"></p>';
-  wire('#connectWallet','click',()=>connectVerifiedWallet(access_token));
+  await completeIdentitySignIn(access_token);
  }catch(e){status(e.message,true,$('#authStatus'))}
 }
 async function supa(method,body){

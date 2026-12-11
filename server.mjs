@@ -17,6 +17,20 @@ async function isAdministrator(wallet) {
 }
 const challenges=new Map(), sessions=new Map();
 const expires=()=>Date.now()+300000;
+async function verifiedAccount(accessToken){
+  if(typeof accessToken!=='string'||!accessToken)throw Error('Sign in with Google or email.');
+  const reply=await fetch(config.supabase.url+'/auth/v1/user',{
+    headers:{apikey:config.supabase.key,Authorization:'Bearer '+accessToken}
+  });
+  if(!reply.ok)throw Error('Sign in with Google or email.');
+  const user=await reply.json();
+  return {user_id:user.id,email:verifyEmail(user,process.env.INSTITUTION_DOMAINS)};
+}
+function openSession({user_id,wallet,email}){
+  const token=randomUUID();
+  sessions.set(token,{user_id,wallet,email,exp:Date.now()+3600000});
+  return {token,wallet,email};
+}
 setInterval(()=>{for(const map of [challenges,sessions]) for(const [key,v] of map) if(v.exp<Date.now()) map.delete(key)},60000).unref();
 const textField=(value,max)=>{if(typeof value!=='string'||!value.trim()||value.length>max) throw Error('Check the required fields and their lengths.');return value.trim()};
 const files={'/':'public/index.html','/privacy':'public/privacy.html','/app.js':'public/app.js','/style.css':'public/style.css','/proof.js':'public/proof.js','/ethers.js':'node_modules/ethers/dist/ethers.min.js'};
@@ -53,20 +67,26 @@ const server=http.createServer(async(req,res)=>{
     if(!hashPattern.test(b.digest)|| (b.transactionHash&&!hashPattern.test(b.transactionHash)))throw Error('Invalid credential or transaction ID.');
     return json(await issuanceEvidence(credentials,b.digest.toLowerCase(),b.transactionHash));
   }
+  if(path==='/api/session'){
+    const account=await verifiedAccount(b.accessToken);
+    const link=await store.linkedWallet(account.user_id);
+    if(!link || link.verified_email.toLowerCase()!==account.email.toLowerCase()) {
+      return json({walletRequired:true});
+    }
+    return json(openSession({...account,wallet:getAddress(link.wallet).toLowerCase()}));
+  }
   if(path==='/api/challenge'){
     const wallet=getAddress(b.wallet).toLowerCase();
-    const reply=await fetch(config.supabase.url+'/auth/v1/user',{headers:{apikey:config.supabase.key,Authorization:'Bearer '+b.accessToken}});
-    if(!reply.ok)throw Error('Sign in with Google or email.');
-    const user=await reply.json();
-    const email=verifyEmail(user,process.env.INSTITUTION_DOMAINS);
-    const nonce=randomUUID(),message=['CredChain wallet sign-in',origin,wallet,user.id,nonce,new Date(expires()).toISOString()].join('\n');
-    challenges.set(nonce,{wallet,user_id:user.id,email,message,exp:expires()});return json({nonce,message});
+    const account=await verifiedAccount(b.accessToken);
+    const nonce=randomUUID(),expiresAt=expires();
+    const message=['CredChain wallet sign-in',origin,wallet,account.user_id,nonce,new Date(expiresAt).toISOString()].join('\n');
+    challenges.set(nonce,{...account,wallet,message,exp:expiresAt});return json({nonce,message});
   }
   if(path==='/api/login'){
     const c=challenges.get(b.nonce);challenges.delete(b.nonce);
     if(!c||c.exp<Date.now()||verifyMessage(c.message,b.signature).toLowerCase()!==c.wallet)throw Error('Wallet sign-in failed. Try again.');
     if(!await store.linkWallet(c.user_id,c.wallet,c.email))throw Error('This wallet or account already has a different link. Use the originally linked wallet and email.');
-    const key=randomUUID();sessions.set(key,{...c,exp:Date.now()+3600000});return json({token:key,wallet:c.wallet,email:c.email});
+    return json(openSession(c));
   }
   if(!authenticated){res.statusCode=401;throw Error('Sign in to open this workspace.')}
   const wallet=session.wallet;
