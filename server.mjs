@@ -56,7 +56,7 @@ const server=http.createServer(async(req,res)=>{
   if(path==='/api/challenge'){
     const wallet=getAddress(b.wallet).toLowerCase();
     const reply=await fetch(config.supabase.url+'/auth/v1/user',{headers:{apikey:config.supabase.key,Authorization:'Bearer '+b.accessToken}});
-    if(!reply.ok)throw Error('Sign in with your email.');
+    if(!reply.ok)throw Error('Sign in with Google or email.');
     const user=await reply.json();
     const email=verifyEmail(user,process.env.INSTITUTION_DOMAINS);
     const nonce=randomUUID(),message=['CredChain wallet sign-in',origin,wallet,user.id,nonce,new Date(expires()).toISOString()].join('\n');
@@ -66,7 +66,7 @@ const server=http.createServer(async(req,res)=>{
     const c=challenges.get(b.nonce);challenges.delete(b.nonce);
     if(!c||c.exp<Date.now()||verifyMessage(c.message,b.signature).toLowerCase()!==c.wallet)throw Error('Wallet sign-in failed. Try again.');
     if(!await store.linkWallet(c.user_id,c.wallet,c.email))throw Error('This wallet or account already has a different link. Use the originally linked wallet and email.');
-    const key=randomUUID();sessions.set(key,{...c,exp:Date.now()+3600000});return json({token:key,wallet:c.wallet});
+    const key=randomUUID();sessions.set(key,{...c,exp:Date.now()+3600000});return json({token:key,wallet:c.wallet,email:c.email});
   }
   if(!authenticated){res.statusCode=401;throw Error('Sign in to open this workspace.')}
   const wallet=session.wallet;

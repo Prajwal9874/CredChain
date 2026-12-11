@@ -14,3 +14,5 @@ main{padding:28px clamp(18px,3vw,50px) 48px}.hero{display:flex;position:relative
 header .account{min-width:0;max-width:min(34vw,220px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .chain-evidence:not(:empty){margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}.chain-evidence h4{margin:0}
+
+.auth-method-note{display:block;margin:6px 0 14px}#auth #google{width:100%}#auth #email{margin-top:16px}

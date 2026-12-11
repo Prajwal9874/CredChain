@@ -43,18 +43,30 @@ function hero(page,k,title,sub){
 function panel(inner){return '<section class="panel">'+inner+'</section>'}
 function authView(){
  const dialog=$('#dialog');if(!dialog.open)dialog.showModal();
- const a=$('#auth');a.innerHTML=auth?'<p>Connected wallet</p><p class="mono">'+esc(walletLine(auth.wallet))+'</p><button id="logout">Sign out</button>':
- '<p>Confirm your email, then connect and sign with MetaMask.</p>'+(config.supabase.google?'<button id="google">Continue with Google</button>':'')+'<form id="email">'+field('Email address','email','type="email"')+submit('Send email code')+'</form><div id="otp"></div>';
+ const a=$('#auth');a.innerHTML=auth?(auth.email?'<p>Signed in as <strong>'+esc(auth.email)+'</strong></p>':'')+'<p>Connected wallet</p><p class="mono">'+esc(walletLine(auth.wallet))+'</p><button id="logout">Sign out</button>':
+ '<p>Sign in, then connect MetaMask to open your workspace.</p>'+
+ '<button class="primary" id="google" '+(config.supabase.google?'':'disabled')+'>Continue with Google</button>'+
+ (config.supabase.google?'':'<small class="auth-method-note">Google sign-in is awaiting provider setup.</small>')+
+ '<form id="email">'+field('Email address','email','type="email" autocomplete="email"')+submit('Send sign-in email')+'</form>'+
+ '<small class="auth-method-note">Use the same verified email for both methods to keep one account.</small><div id="otp"></div>';
  a.insertAdjacentHTML('beforeend','<p id="authStatus" role="status"></p>');
  wire('#logout','click',async()=>{try{await api('logout')}finally{save(null);dialog.close();await render()}});
  wire('#google','click',startGoogleSignIn);
  wire('#email','submit',async e=>{
-  const email=data(e.target).email;
-  await supa('otp',{email,create_user:true});
+  const email=data(e.target).email.trim();
+  const {challenge,callback}=await createAuthFlow('email');
+  const query=new URLSearchParams({redirect_to:callback});
+  try{
+   await supa('otp?'+query,{email,create_user:true,code_challenge:challenge,code_challenge_method:'s256'});
+  }catch(error){
+   localStorage.removeItem(oauthKey);
+   throw error;
+  }
   $('#otp').innerHTML='<form id="code">'+field('Code from your email','code','autocomplete="one-time-code"')+submit('Connect wallet')+'</form>';
-  status('Check your inbox for the sign-in code.',false,$('#authStatus'));
+  status('Check your inbox. Open the sign-in link in this browser, or enter the code if the email includes one.',false,$('#authStatus'));
   wire('#code','submit',async e=>{
    const {access_token}=await supa('verify',{email,token:data(e.target).code,type:'email'});
+   localStorage.removeItem(oauthKey);
    await connectVerifiedWallet(access_token);
   })
  });
@@ -67,38 +79,48 @@ async function connectVerifiedWallet(accessToken){
  $('#dialog').close();
  await render();
 }
-const oauthKey='cc-google-pkce';
-async function startGoogleSignIn(){
+const oauthKey='cc-auth-pkce';
+async function createAuthFlow(method){
  const verifier=hexlify(randomBytes(32)).slice(2);
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
  const challenge=btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=+$/,'').replaceAll('+','-').replaceAll('/','_');
- sessionStorage.setItem(oauthKey,verifier);
+ const storage=method==='email'?localStorage:sessionStorage;
+ storage.setItem(oauthKey,JSON.stringify({method,verifier,expiresAt:Date.now()+15*60*1000}));
+ return {challenge,callback:location.origin+'/?oauth='+method};
+}
+async function startGoogleSignIn(){
+ const {challenge,callback}=await createAuthFlow('google');
  const url=new URL('/auth/v1/authorize',config.supabase.url);
- url.search=new URLSearchParams({provider:'google',redirect_to:location.origin+'/?oauth=google',code_challenge:challenge,code_challenge_method:'s256'});
+ url.search=new URLSearchParams({provider:'google',redirect_to:callback,code_challenge:challenge,code_challenge_method:'s256'});
  location.assign(url);
 }
-async function resumeGoogleSignIn(){
+async function resumeSignIn(){
  const url=new URL(location.href);
- if(url.searchParams.get('oauth')!=='google')return;
+ const method=url.searchParams.get('oauth');
+ if(!['google','email'].includes(method))return;
  const code=url.searchParams.get('code');
- const verifier=sessionStorage.getItem(oauthKey);
- sessionStorage.removeItem(oauthKey);
+ const storage=method==='email'?localStorage:sessionStorage;
+ let flow;
+ try{flow=JSON.parse(storage.getItem(oauthKey)||'null')}catch{flow=null}
+ storage.removeItem(oauthKey);
  history.replaceState(null,'','/#verify');
- if(!config.supabase?.google || auth)return;
+ if(auth)return;
  authView();
- if(!code||!verifier){status('Google sign-in could not be completed. Try again.',true,$('#authStatus'));return}
+ const label=method==='google'?'Google':'Email';
+ if(!code||flow?.method!==method||!flow.verifier||flow.expiresAt<=Date.now()){
+  status(label+' sign-in could not be completed in this browser. Try again.',true,$('#authStatus'));
+  return;
+ }
  try{
-  const {access_token}=await supa('token?grant_type=pkce',{auth_code:code,code_verifier:verifier});
-  const google=$('#google');
-  google.textContent='Connect MetaMask';
-  const button=google.cloneNode(true);google.replaceWith(button);
-  wire('#google','click',()=>connectVerifiedWallet(access_token));
-  status('Email sign-in complete. Connect MetaMask to verify your wallet.',false,$('#authStatus'));
+  const {access_token}=await supa('token?grant_type=pkce',{auth_code:code,code_verifier:flow.verifier});
+  if(!access_token)throw Error('The sign-in session could not be completed.');
+  $('#auth').innerHTML='<p>'+label+' sign-in complete.</p><button class="primary" id="connectWallet">Connect MetaMask</button><p id="authStatus" role="status"></p>';
+  wire('#connectWallet','click',()=>connectVerifiedWallet(access_token));
  }catch(e){status(e.message,true,$('#authStatus'))}
 }
 async function supa(method,body){
  const r=await fetch(config.supabase.url+'/auth/v1/'+method,{method:'POST',headers:{apikey:config.supabase.key,'Content-Type':'application/json'},body:JSON.stringify(body)});
- const v=await r.json();if(!r.ok)throw Error(v.msg||v.message||'Email authentication failed.');return v;
+ const v=await r.json();if(!r.ok)throw Error(v.msg||v.message||'Authentication failed.');return v;
 }
 async function walletSigner(){
  const ethereum=window.ethereum?.providers?.find(p=>p.isMetaMask)||window.ethereum;
@@ -240,4 +262,4 @@ function application(body,kind='Student'){
  wire('#apply','submit',async e=>{await api('apply',data(e.target));location.hash='portfolio';await render()});
 }
 $('#account').onclick=authView;$('#close').onclick=()=>$('#dialog').close();window.addEventListener('hashchange',render);await render();
-await resumeGoogleSignIn();
+await resumeSignIn();

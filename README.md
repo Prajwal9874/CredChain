@@ -59,9 +59,11 @@ In My portfolio, choose Build transcript. Select up to 50 matched credentials an
 
 ## Public hosting and Google sign-in
 
-For Google OAuth, enable Google in Supabase Authentication and set the OAuth client ID and secret in the Supabase dashboard. Register the Supabase Auth callback URL with Google. In Supabase's redirect allowlist add the CredChain public origin followed by `/?oauth=google`. Set `SUPABASE_GOOGLE_OAUTH=true` on the CredChain server. Institutional email codes also work when email sign-in is configured.
+Google OAuth is the primary sign-in option. Set the Google OAuth client ID and secret in Supabase Authentication, register the Supabase Auth callback URL with Google, allow `/?oauth=google` on the CredChain origin in Supabase, and set `SUPABASE_GOOGLE_OAUTH=true` in Render. Google verifies the email for this path and CredChain does not send a separate email code.
 
-After Supabase confirms the email and the user signs the challenge in MetaMask, CredChain stores the Supabase user ID, verified email and wallet address in the private wallet-link table. Subsequent logins must use the same account and wallet. OAuth tokens are used to confirm identity during sign-in. CredChain does not store them in its database. The chain controls administrator and issuer permissions.
+For email sign-in, allow `/?oauth=email` on the CredChain origin in Supabase and configure custom SMTP for public delivery. The default email link works with the app's PKCE flow. Including `{{ .Token }}` in the **Magic Link** and **Confirm signup** templates also allows users to enter a code.
+
+Supabase Auth associates Google with the existing verified account when both use the same email. CredChain stores the resulting Supabase user ID, verified email, and signed wallet link in its private database. Different email addresses are separate identities. CredChain does not merge these by email text or retain OAuth tokens. The chain controls administrator and issuer permissions.
 
 The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and CREDENTIAL_REGISTRY_ADDRESS to the deployed Sepolia addresses, and configure APP_ORIGIN to the public HTTPS origin. On Render the app reads the default HTTPS URL automatically. Supply the Supabase credentials as server environment variables. The host terminates HTTPS and forwards the original public Host header. Run one instance because wallet challenges and app sessions are held in memory. Keep deployment keys out of the hosting environment.
 
@@ -70,5 +72,5 @@ The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and
 1. Deploy the contracts through MetaMask and apply supabase/schema.sql to your Supabase project. Keep the two public contract addresses from deployment.11155111.json.
 2. Put the application source in a Git repository connected to Render. The Clean Render source bundle contains the Dockerfile, Blueprint, app, and schema. It excludes local records and secrets.
 3. In Render, create a Blueprint from the repository. The Blueprint provisions a free Docker web service. Supply the three Supabase variables and the two public contract addresses in the Render dashboard when prompted. Leave INSTITUTION_DOMAINS unset to accept any confirmed email.
-4. Configure email delivery in Supabase. To use Google with MetaMask, enable the Google provider, allow the Render service URL followed by /?oauth=google in Supabase Authentication, and set SUPABASE_GOOGLE_OAUTH=true in Render.
+4. Configure email delivery in Supabase. To use Google with MetaMask, enable the Google provider, allow the Render service URL followed by /?oauth=google and /?oauth=email in Supabase Authentication, and set SUPABASE_GOOGLE_OAUTH=true in Render.
 5. After the service is live, check /healthz, sign in with a verified email and the administrator wallet, and verify a test credential through the public explorer links.
