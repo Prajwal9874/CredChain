@@ -34,7 +34,17 @@ async function api(path,body={}){
  const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(auth?.token||'')},body:JSON.stringify(body)});
  const out=await res.json();if(!res.ok){if(res.status===401)save(null);throw Error(out.error)}return out;
 }
-function save(session){if(auth?.wallet!==session?.wallet)ownName=null;auth=session;queuedProof=null;if(auth)sessionStorage.setItem('cc-session',JSON.stringify(auth));else sessionStorage.removeItem('cc-session');$('#account').textContent=auth?(walletName(auth.wallet)||short(auth.wallet)):'Open workspace'}
+function updateRoleNavigation(roles={}){
+ $('#registerNav').hidden=Boolean(roles.student||roles.issuer);
+ $('#issueNav').hidden=!roles.issuer;
+}
+function save(session){
+ if(auth?.token!==session?.token||!session){ownName=null;updateRoleNavigation()}
+ auth=session;queuedProof=null;
+ if(auth)sessionStorage.setItem('cc-session',JSON.stringify(auth));
+ else sessionStorage.removeItem('cc-session');
+ $('#account').textContent=auth?(walletName(auth.wallet)||short(auth.wallet)):'Open workspace';
+}
 save(auth);
 $('#network').textContent=config.network.name;
 function hero(page,k,title,sub){
@@ -85,7 +95,7 @@ async function createAuthFlow(method){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
  const challenge=btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=+$/,'').replaceAll('+','-').replaceAll('/','_');
  const storage=method==='email'?localStorage:sessionStorage;
- storage.setItem(oauthKey,JSON.stringify({method,verifier,expiresAt:Date.now()+15*60*1000}));
+ storage.setItem(oauthKey,JSON.stringify({method,verifier,route:location.hash,expiresAt:Date.now()+15*60*1000}));
  return {challenge,callback:location.origin+'/?oauth='+method};
 }
 async function startGoogleSignIn(){
@@ -103,7 +113,9 @@ async function resumeSignIn(){
  let flow;
  try{flow=JSON.parse(storage.getItem(oauthKey)||'null')}catch{flow=null}
  storage.removeItem(oauthKey);
- history.replaceState(null,'','/#verify');
+ const returnRoute=['#verify','#register','#portfolio','#issue','#review'].includes(flow?.route)?flow.route:'#verify';
+ history.replaceState(null,'','/'+returnRoute);
+ await render();
  if(auth)return;
  authView();
  const label=method==='google'?'Google':'Email';
@@ -182,12 +194,37 @@ async function portfolio(wallet,page=0){
  wire('#next','click',()=>portfolio(wallet,page+1));wire('#prev','click',()=>portfolio(wallet,page-1));
 }
 async function render(){
- const gen=++generation;const route=location.hash.slice(1)||'verify';
- const pages={verify:['PUBLIC VERIFIER','Verify a credential','Check academic records against the registry and trace them to the issuing wallet.'],portfolio:['STUDENT WORKSPACE','My portfolio','Manage your enrollment and download proofs to share with evaluators.'],issue:['ISSUER WORKSPACE','Issue a credential','Record a course, internship or certification for an enrolled student.'],review:['ADMINISTRATION','Review applications','Check identities and evidence before granting registry permissions.']};
- if(!pages[route]){location.hash='verify';return}
- document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===('#'+route)));
+ const gen=++generation;
+ let route=location.hash.slice(1)||'verify';
+ const pages={register:['REGISTRY ACCESS','Register','Apply for student enrollment or issuer access.'],verify:['PUBLIC VERIFIER','Verify a credential','Check academic records against the registry and trace them to the issuing wallet.'],portfolio:['STUDENT WORKSPACE','My portfolio','Manage your enrollment and download proofs to share with evaluators.'],issue:['ISSUER WORKSPACE','Issue a credential','Record a course, internship or certification for an enrolled student.'],review:['ADMINISTRATION','Review applications','Check identities and evidence before granting registry permissions.']};
+ if(!Object.hasOwn(pages,route)){location.hash='verify';return}
+ let profile,roles={},accountError;
+ if(auth){
+  try{({profile,roles}=await api('me'))}catch(error){accountError=error}
+ }
+ if(gen!==generation)return;
+ updateRoleNavigation(roles);
+ if(auth){
+  ownName=profile?.name||null;
+  $('#account').textContent=walletName(auth.wallet)||short(auth.wallet);
+ }
+ let redirectMessage='';
+ if(route==='issue'&&!roles.issuer){
+  route=roles.student?'portfolio':'register';
+  redirectMessage='Issuance is available to approved issuers.';
+ }else if(route==='register'&&(roles.student||roles.issuer)){
+  route=roles.issuer?'issue':'portfolio';
+ }
+ if(location.hash&&location.hash!=='#'+route)history.replaceState(null,'','#'+route);
+ document.querySelectorAll('nav a').forEach(a=>{
+  const active=a.hash==='#'+route;
+  a.classList.toggle('active',active);
+  if(active)a.setAttribute('aria-current','page');
+  else a.removeAttribute('aria-current');
+ });
  $('#main').innerHTML=hero(route,...pages[route])+'<div id="body"></div><p id="status" role="status"></p><div id="results" aria-live="polite"></div>';
  const body=$('#body');
+ if(redirectMessage)status(redirectMessage);
  if(route==='verify'){
   body.innerHTML='<div class="verify-layout">'+verifyForm()+'<section class="ledger"><h2>Registry details</h2><dl><dt>Network</dt><dd>'+ esc(config.network.name)+'</dd><dt>Chain ID</dt><dd>'+config.chainId+'</dd><dt>Credential registry</dt><dd title="'+esc(creds.target)+'">'+short(creds.target)+'</dd></dl></section></div>';
   const incoming=new URL(location.href).searchParams.get('credential');
@@ -209,15 +246,23 @@ async function render(){
    else display([await record(v.query.trim())],'Verification result');status('');
   });return;
  }
- if(!auth){body.innerHTML=panel('<h2>Connect your workspace</h2><p>Sign in to access your wallet’s records and permissions.</p><button class="primary" id="open">Open workspace</button>');wire('#open','click',authView);return}
+ if(!auth){
+  body.innerHTML=panel('<h2>Connect your workspace</h2><p>'+(route==='register'?'Sign in and connect MetaMask to register.':'Sign in to access your wallet’s records and permissions.')+'</p><button class="primary" id="open">Open workspace</button>');
+  wire('#open','click',authView);
+  return;
+ }
+ if(accountError){status(accountError.shortMessage||accountError.message,true);return}
+ const {student:enrolled,issuer,administrator:admin}=roles;
  try{
-  const {profile,roles:{student:enrolled,issuer,administrator:admin}}=await api('me');
-  if(gen!==generation)return;
-  ownName=profile?.name||null;
-  $('#account').textContent=walletName(auth.wallet)||short(auth.wallet);
+  if(route==='register'){
+   if(profile){
+    body.innerHTML=panel('<h2>Application on file</h2><p>'+esc(profile.name)+' · '+esc(profile.organization)+' · '+esc(profile.kind)+'</p><p>Issuance or enrollment becomes available after administrator approval.</p>');
+   }else application(body);
+   return;
+  }
   if(route==='portfolio'){
    body.innerHTML=panel('<h2>'+esc(profile?.name||'Wallet profile')+'</h2><p class="mono">'+esc(auth.wallet)+'</p><span class="tag">'+(admin?'Administrator':enrolled?'Enrolled student':issuer?'Authorized issuer':profile?'Application on file':'Unregistered')+'</span>');
-   if(!profile&&!enrolled&&!issuer&&!admin) application(body);if(profile&&!enrolled&&!issuer)body.insertAdjacentHTML('beforeend',panel('<h2>Application on file</h2><p>'+esc(profile.name)+' · '+esc(profile.organization)+' · '+esc(profile.kind)+'</p><p>An administrator manages your enrollment or issuer access.</p>'));
+   if(!enrolled&&!issuer&&!admin)body.insertAdjacentHTML('beforeend','<p><a href="#register">'+(profile?'Check registration status':'Register for registry access')+'</a></p>');
    body.querySelector('.panel').classList.add('wallet-card');
    const wallet=auth.wallet;
    await portfolio(wallet);
@@ -242,7 +287,6 @@ async function render(){
     item.querySelector('button').onclick=async e=>{e.target.disabled=true;try{await send(student?students:creds,student?'setEnrollment':active?'revokeRole':'grantRole',student?[p.wallet,!active]:[id('ISSUER_ROLE'),p.wallet]);await render()}catch(err){status(err.shortMessage||err.message,true);e.target.disabled=false}};
    }return;
   }
-  if(!issuer){body.innerHTML=panel('<h2>Issuer approval required</h2><p>Apply with your institutional identity. An administrator reviews issuer eligibility before enabling issuance.</p>');if(!profile)application(body,'Issuer');return}
   body.innerHTML=panel('<h2>Credential details</h2><form id="issue">'+field('Enrolled student wallet','student','placeholder="0x…"')+'<label>Category<select name="category"><option>Course</option><option>Internship</option><option>Certification</option></select></label>'+field('Credential title','title','maxlength="180"')+field('Issuing organization','organization','maxlength="180" value="'+esc(profile?.organization||'')+'"')+'<label>Description<textarea maxlength="2000" name="description"></textarea></label>'+submit('Issue credential')+'</form>');
   wire('#issue','submit',async e=>{
    const v=data(e.target);v.student=getAddress(v.student.trim()).toLowerCase();
@@ -257,9 +301,9 @@ async function render(){
   });
  }catch(e){if(gen===generation)status(e.shortMessage||e.message,true)}
 }
-function application(body,kind='Student'){
- body.insertAdjacentHTML('beforeend',panel('<h2>Apply for registry access</h2><form id="apply"><label>Application type<select name="kind">'+[kind,kind==='Student'?'Issuer':'Student'].map(x=>'<option>'+x+'</option>').join('')+'</select></label>'+field('Full name','name','maxlength="120"')+field('Institution or employer','organization','maxlength="180"')+'<label>Enrollment or issuer eligibility evidence<textarea required maxlength="1000" name="evidence" placeholder="Provide a reference the administrator can check."></textarea></label>'+submit('Submit application')+'</form>'));
- wire('#apply','submit',async e=>{await api('apply',data(e.target));location.hash='portfolio';await render()});
+function application(body){
+ body.insertAdjacentHTML('beforeend',panel('<h2>Apply for registry access</h2><form id="apply"><label>Application type<select name="kind">'+'<option>Student</option><option>Issuer</option>'+'</select></label>'+field('Full name','name','maxlength="120"')+field('Institution or employer','organization','maxlength="180"')+'<label>Enrollment or issuer eligibility evidence<textarea required maxlength="1000" name="evidence" placeholder="Provide a reference the administrator can check."></textarea></label>'+submit('Submit application')+'</form>'));
+ wire('#apply','submit',async e=>{await api('apply',data(e.target));await render()});
 }
 $('#account').onclick=authView;$('#close').onclick=()=>$('#dialog').close();window.addEventListener('hashchange',render);await render();
 await resumeSignIn();

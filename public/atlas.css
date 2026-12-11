@@ -18,3 +18,5 @@ header .account{min-width:0;max-width:min(34vw,220px);overflow:hidden;text-overf
 .auth-method-note{display:block;margin:6px 0 14px}#auth #google{width:100%}#auth #email{margin-top:16px}
 
 .main-area{min-width:0}.site-footer{padding:0 clamp(18px,3vw,50px) 20px}.site-footer a{color:#694354}
+
+nav a[hidden]{display:none}nav a#registerNav:before{content:"＋"}nav a#issueNav:before{content:"✎"}nav a[href="#review"]:before{content:"☷"}
