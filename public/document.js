@@ -24,7 +24,7 @@ dialog.querySelector('[data-close]').onclick=()=>dialog.close();
 // The close event is queued, so ignore it if the viewer was reopened in the meantime.
 dialog.addEventListener('close',()=>{if(!dialog.open){opened++;reset()}});
 
-export async function openDocument(digest,{documents,network,evidence,escape}){
+export async function openDocument(digest,{documents,revocations=null,network,evidence,escape}){
   const run=++opened;
   reset();
   check.className='pdf-check notice';check.textContent='Reading the certificate hash from '+network.name+'…';
@@ -57,8 +57,9 @@ export async function openDocument(digest,{documents,network,evidence,escape}){
       try{await navigator.clipboard.writeText(documentLink(digest));check.textContent='Certificate link copied.'}
       catch{check.textContent='Certificate link: '+documentLink(digest)}
     };
-    check.className='pdf-check notice verified';
-    check.textContent='Verified · this PDF matches the SHA-256 hash recorded in block '+block+'.';
+    const revoked=revocations&&(await revocations.revocations(digest)).revokedAt>0n;
+    check.className='pdf-check notice '+(revoked?'error':'verified');
+    check.textContent=revoked?'This PDF matches the hash recorded in block '+block+', but the credential has been revoked. Do not accept it.':'Verified · this PDF matches the SHA-256 hash recorded in block '+block+'.';
     const tx=await evidence(digest).catch(()=>null);
     if(run===opened&&tx?.transactionHash)details.insertAdjacentHTML('beforeend',row('Transaction','<a href="'+escape(network.explorerUrl)+'/tx/'+escape(tx.transactionHash)+'" target="_blank" rel="noopener noreferrer">'+escape(tx.transactionHash)+'</a>'));
   }catch(e){

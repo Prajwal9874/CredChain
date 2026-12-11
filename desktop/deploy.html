@@ -3,6 +3,6 @@
 <h1>Deploy CredChain</h1><p id="networkDescription">Loading network settings…</p>
 <button id="deploy" disabled>Deploy with MetaMask</button><button id="save">Save deployment</button>
 <pre id="status" role="status"></pre><div id="links"></div>
-<h2>Certificate PDFs</h2><p id="documentsDescription">Deploy the DocumentRegistry once, after the main registries, to store certificate PDF hashes on-chain.</p>
-<button id="deployDocuments" disabled>Deploy DocumentRegistry</button><pre id="documentsStatus" role="status"></pre><div id="documentsLinks"></div><script type="module" src="./deploy.js"></script></html>
+<h2>Add-on contracts</h2><p>Deploy each add-on once, after the main registries, with the administrator wallet. Add-ons link to the existing CredentialRegistry, so existing credentials are kept.</p>
+<div id="addons"></div><script type="module" src="./deploy.js"></script></html>
 

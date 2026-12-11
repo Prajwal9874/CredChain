@@ -24,19 +24,34 @@ After deployment, open each contract page and choose **Contract → Verify and P
 
 To submit and check both verifications automatically, place `ETHERSCAN_API_KEY` in your local environment and run `npm run verify:etherscan`. This uses the public deployment file and the exact compiler input. Check for the verified-source badge on both contract pages before reporting source verification as complete. [Etherscan verification guide](https://docs.etherscan.io/contract-verification/verify-with-foundry)
 
-## Certificate PDFs
+## Add-on contracts
 
-An issuer can attach a certificate PDF (up to 2 MB) when issuing a credential. The app uploads the PDF before any transaction. The server stores it in the private `credchain-documents` Supabase Storage bucket, under its SHA-256 hash. After `issue`, a second MetaMask confirmation calls `attachDocument` on the `DocumentRegistry` contract. That records the PDF's SHA-256 hash and block number against the credential ID. Only the credential's issuing wallet can attach a PDF, only while it holds ISSUER_ROLE, and only once.
+Two optional contracts extend an existing deployment without replacing it. Each links to the live CredentialRegistry, so existing credentials and enrollments are kept. Each feature stays off until its address is configured.
+
+| Contract | Feature | Server setting |
+|---|---|---|
+| `DocumentRegistry` | Certificate PDFs | `DOCUMENT_REGISTRY_ADDRESS` |
+| `RevocationRegistry` | Credential revocation | `REVOCATION_REGISTRY_ADDRESS` |
+
+To enable them:
+
+1. Run `supabase/schema.sql` again. It adds the new tables, columns and the private PDF bucket, and leaves existing data unchanged.
+2. Run `npm run deploy:wallet` with `CREDENTIAL_REGISTRY_ADDRESS` set, or with the original `deployment.11155111.json` present. Open http://127.0.0.1:4395 and deploy each add-on with the administrator wallet. The page saves `document-registry.11155111.json` and `revocation-registry.11155111.json`.
+3. Set the two server settings in `.env` or in Render, then restart. `npm run verify:etherscan` also verifies both add-ons, with the CredentialRegistry address as their constructor argument.
+
+### Certificate PDFs
+
+An issuer can attach a certificate PDF (up to 2 MB) when issuing a credential, or later with **Attach certificate PDF** on a credential it issued. The app uploads the PDF before any transaction. The server stores it in the private `credchain-documents` Supabase Storage bucket, under its SHA-256 hash. A MetaMask confirmation then calls `attachDocument`, which records the hash and block number against the credential ID. Only the credential's issuing wallet can attach a PDF, only while it holds ISSUER_ROLE, and only once.
 
 Each credential with a PDF shows **View certificate PDF**, and the certificate view shows **Open certificate PDF**. The link has the form `/?credential=<id>&pdf=1#verify`. The browser reads the hash from the chain, downloads `/documents/<sha256>.pdf` and hashes it. The PDF is displayed only when the two hashes match. Anyone with the credential ID can open the PDF, so it discloses everything printed on it.
 
-To enable PDFs on an existing deployment:
+Uploads that are never attached on-chain, for example after a cancelled confirmation, are deleted after 24 hours.
 
-1. Run `supabase/schema.sql` again. It creates the private bucket and leaves existing tables unchanged.
-2. Run `npm run deploy:wallet` with `CREDENTIAL_REGISTRY_ADDRESS` set, or with the original `deployment.11155111.json` present. Open http://127.0.0.1:4395 and choose **Deploy DocumentRegistry** with the administrator wallet. Existing credentials and enrollments are kept.
-3. Set `DOCUMENT_REGISTRY_ADDRESS` to the saved address in `.env` or in Render, then restart. `npm run verify:etherscan` also verifies `DocumentRegistry.sol:DocumentRegistry`, with the CredentialRegistry address as its constructor argument.
+### Revocation
 
-Without `DOCUMENT_REGISTRY_ADDRESS`, the app runs as before with no PDF option.
+The issuing wallet, while it holds ISSUER_ROLE, or a registry administrator can revoke a credential with **Revoke** on its record. Revocation is permanent. The reason is one of four public codes: issued in error, superseded by a new credential, withdrawn by the institution, or fraud or misconduct. There is no free text, because everything on-chain is public. The credential record itself is unchanged.
+
+Revoked credentials show a warning in every view: lookups, batch checks, transcripts, the certificate and the PDF viewer. Transcripts leave them unselected.
 
 ## Verification and privacy
 
@@ -44,32 +59,27 @@ The immutable on-chain record binds the salted credential digest to the student,
 
 `public/proof.js` defines the versioned canonical UTF-8 JSON array and field order for independent verification. Use the ABI and deployment addresses from `/api/config` with a trusted RPC to read `records(digest)`, `count(student)` and `at(student,index)`. Issuance saves the private proof before broadcasting. Unconfirmed drafts never verify as credentials. After an uncertain wallet confirmation, retry the same form in the same tab to reconcile its digest before sending again.
 
+## Applications and batch issuance
+
+Administrators approve applications on-chain from **Review applications**, or reject them with a note. The applicant sees the note on **Register** and can correct and resubmit the application. Access itself always comes from the chain; the review status only records the decision.
+
+An issuer can choose **Batch from CSV** on **Issue a credential** to issue up to 50 credentials from one file. The columns are `student`, `category`, `title`, `organization` and `description`. **Download template** gives an example. Every row is checked, including the student's enrollment, before anything is sent. Each credential still needs its own MetaMask confirmation, because the CredentialRegistry issues one at a time. If the batch stops, for example after a rejected confirmation, **Continue** resumes it without issuing duplicates. **Download results CSV** keeps each credential ID.
+
 ## Tests
 
-Run `npm test` for local-EVM checks covering enrollment, issuer roles, tampering, duplicate issuance, privilege revocation and preserved historical records. A separate temporary local chain is used. Local timings and fees do not establish public testnet performance.
-
-
+Run `npm test` for local-EVM checks. The contract tests cover enrollment, issuer roles, tampering, duplicate issuance, privilege revocation, preserved historical records, PDF attachment and credential revocation. The server tests run the real request handler against a temporary chain and an in-memory Supabase stand-in. They cover wallet sign-in, sessions surviving a restart, single-use challenges, the read-proxy allowlist, rate limits, application review and PDF upload rules and cleanup. GitHub Actions runs the same tests on every pull request. Local timings and fees do not establish public testnet performance.
 
 ## Website and installed app
 
-
-
 Open CredChain.exe from this folder to open the Render service in an Edge or Chrome app window. You can set APP_ORIGIN locally to point the launcher to a configured self-hosted instance. The desktop source and icon are in desktop/.
-
-
 
 Use **Install app** in a supported browser to install the PWA. Offline navigation displays a reconnect screen. Reading authoritative records and writing transactions require a running registry. Installation on another device requires an accessible HTTPS deployment.
 
-
-
 **Batch check** accepts up to 50 credential IDs and exports issuer, student, timestamp and lookup status to CSV. **Copy verification link** shares only the public record ID. A loopback link works on the laptop hosting that registry. After matching a private proof, **View certificate** opens a printable copy with the credential ID and issuing wallet. Keep the JSON proof for independent detail verification.
-
 
 ## Student transcripts
 
-In My portfolio, choose Build transcript. Select up to 50 matched credentials and use Print transcript or Download proof bundle. The bundle contains each selected credential?s private details. Evaluators can open Verify credentials, choose Proof file, and upload the bundle. The verifier checks every digest, issuer, wallet, registry and chain before reporting a verified transcript.
-
-
+In My portfolio, choose Build transcript. Select up to 50 matched credentials and use Print transcript or Download proof bundle. The bundle contains each selected credential’s private details. Evaluators can open Verify credentials, choose Proof file, and upload the bundle. The verifier checks every digest, issuer, wallet, registry and chain before reporting a verified transcript.
 
 ## Public hosting and Google sign-in
 
@@ -79,7 +89,9 @@ For email sign-in, allow `/?oauth=email` on the CredChain origin in Supabase and
 
 Supabase Auth associates Google with the existing verified account when both use the same email. CredChain stores the resulting Supabase user ID, verified email, and signed wallet link in its private database. A later sign-in into the same verified account opens the workspace using the saved wallet. MetaMask is required to create or reconfirm the link and to sign blockchain transactions. Different email addresses are separate identities. CredChain does not merge these by email text or retain OAuth tokens. The chain controls administrator and issuer permissions.
 
-The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and CREDENTIAL_REGISTRY_ADDRESS to the deployed Sepolia addresses, and configure APP_ORIGIN to the public HTTPS origin. On Render the app reads the default HTTPS URL automatically. Supply the Supabase credentials as server environment variables. The host terminates HTTPS and forwards the original public Host header. Run one instance because wallet challenges and app sessions are held in memory. Keep deployment keys out of the hosting environment.
+The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and CREDENTIAL_REGISTRY_ADDRESS to the deployed Sepolia addresses, and configure APP_ORIGIN to the public HTTPS origin. On Render the app reads the default HTTPS URL automatically. Supply the Supabase credentials as server environment variables. The host terminates HTTPS and forwards the original public Host header. Sessions and sign-in challenges are stored in Supabase, so restarts and Render's idle spin-down do not sign users out. Run one instance, because rate limits are held in memory. Keep deployment keys out of the hosting environment.
+
+Public endpoints are rate limited per client and in total, and the read proxy at `/rpc` only reads CredChain's own contracts. Behind a proxy, set `CLIENT_IP_HEADER` to the header that carries the client address; the Render Blueprint sets `x-forwarded-for`. A client can forge that header to spread its requests across addresses, but the total limits still cap use of the RPC and storage.
 
 ## Deploy CredChain to Render
 

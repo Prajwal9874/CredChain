@@ -3,8 +3,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AbiCoder, getAddress } from 'ethers';
 import solc from 'solc';
 import { chainConfig } from './lib/network.mjs';
+import { addons, savedAddon } from './lib/addons.mjs';
 
-const {publicNetwork, deploymentFile, verificationFile, documentsFile}=chainConfig();
+const {publicNetwork, deploymentFile, verificationFile}=chainConfig();
 const apiKey=process.env.ETHERSCAN_API_KEY;
 if(!apiKey) throw Error('Set ETHERSCAN_API_KEY in your local environment to submit verification.');
 const deployment=JSON.parse(fs.readFileSync(deploymentFile,'utf8'));
@@ -62,9 +63,9 @@ async function verify(name,contractaddress,constructorArguments){
 try{
   await verify('StudentRegistry',student,'');
   await verify('CredentialRegistry',credential,AbiCoder.defaultAbiCoder().encode(['address'],[student]).slice(2));
-  if(fs.existsSync(documentsFile)){
-    const documents=JSON.parse(fs.readFileSync(documentsFile,'utf8'));
-    await verify('DocumentRegistry',getAddress(documents.documents),AbiCoder.defaultAbiCoder().encode(['address'],[getAddress(documents.credentials)]).slice(2));
+  for(const addon of addons){
+    const saved=savedAddon(addon,publicNetwork.chainId);
+    if(saved)await verify(addon.name,getAddress(saved[addon.key]),AbiCoder.defaultAbiCoder().encode(['address'],[getAddress(saved.credentials)]).slice(2));
   }
 }catch(error){
   console.error(error.message.replaceAll(apiKey,'[redacted]'));

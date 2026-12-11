@@ -4,7 +4,7 @@ const deployButton=document.querySelector('#deploy');
 const saveButton=document.querySelector('#save');
 const status=document.querySelector('#status');
 const response=await fetch('./artifacts');
-const {artifacts,network,deployment,registry,documents,error}=await response.json();
+const {artifacts,network,deployment,registry,addons,error}=await response.json();
 if(!response.ok){
  status.textContent=error||'Could not load the deployment configuration.';
  throw Error(status.textContent);
@@ -88,54 +88,59 @@ function showDeployment(result){
 }
 saveButton.onclick=async()=>{try{await save()}catch(e){status.textContent=e.message}};
 
-// DocumentRegistry links to the existing CredentialRegistry, so existing credentials are kept.
-const documentsButton=document.querySelector('#deployDocuments');
-const documentsStatus=document.querySelector('#documentsStatus');
-const documentsKey='credchain-documents-'+chainId;
-let documentsDone=documents;
-const refreshDocuments=()=>{documentsButton.disabled=Boolean(documentsDone)||!(registry||completed?.credentials)};
-if(documents)showDocuments(documents);
-else if(!registry)documentsStatus.textContent='Deploy the main registries first, or set CREDENTIAL_REGISTRY_ADDRESS to your live CredentialRegistry.';
-refreshDocuments();
-documentsButton.onclick=async()=>{
-  documentsButton.disabled=true;
-  try{
-    const credentials=registry||completed.credentials;
-    const wallet=window.ethereum?.providers?.find(p=>p.isMetaMask)||window.ethereum;
-    if(!wallet?.isMetaMask)throw Error('Open this page with MetaMask.');
-    await switchWalletNetwork(wallet,network);
-    await wallet.request({method:'eth_requestAccounts'});
-    const provider=new BrowserProvider(wallet);
-    const signer=await provider.getSigner();
-    let hash=localStorage.getItem(documentsKey);
-    if(!hash){
-      documentsStatus.textContent='Confirm DocumentRegistry in MetaMask. Use the registry administrator wallet.';
-      const artifact=artifacts.DocumentRegistry;
-      const contract=await new ContractFactory(artifact.abi,artifact.bytecode,signer).deploy(credentials);
-      hash=contract.deploymentTransaction().hash;
-      localStorage.setItem(documentsKey,hash);
+// Add-on contracts link to the existing CredentialRegistry, so existing credentials are kept.
+const addonList=document.querySelector('#addons');
+for(const addon of addons){
+  const section=document.createElement('section');
+  const heading=document.createElement('h3');heading.textContent=addon.label;
+  const button=document.createElement('button');button.textContent='Deploy '+addon.name;
+  const state=document.createElement('pre');state.setAttribute('role','status');
+  const links=document.createElement('div');
+  section.append(heading,button,state,links);addonList.append(section);
+  const storageKey='credchain-addon-'+addon.key+'-'+chainId;
+  let done=addon.saved;
+  const refresh=()=>{button.disabled=Boolean(done)||!(registry||completed?.credentials)};
+  const show=result=>{
+    state.textContent=addon.name+' saved. Set '+addon.env+'='+result[addon.key]+' on the CredChain server.';
+    links.replaceChildren();
+    for(const [label,href] of [[addon.name+' deployment transaction',explorer+'/tx/'+result.transaction],[addon.name+' contract',explorer+'/address/'+result[addon.key]]]){
+      const link=document.createElement('a');
+      link.href=href;link.textContent=label;link.target='_blank';link.rel='noopener noreferrer';
+      links.append(link,document.createElement('br'));
     }
-    documentsStatus.textContent='Waiting for DocumentRegistry · '+hash;
-    let receipt=await provider.getTransactionReceipt(hash);
-    if(!receipt)receipt=await provider.waitForTransaction(hash,1,120000);
-    if(receipt?.status===0){localStorage.removeItem(documentsKey);throw Error('DocumentRegistry reverted. You can retry.')}
-    if(!receipt?.contractAddress)throw Error('The transaction is still pending. Reopen this screen to resume.');
-    const response=await fetch('/save-documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({documents:hash})});
-    const result=await response.json();
-    if(!response.ok)throw Error(result.error);
-    localStorage.removeItem(documentsKey);
-    documentsDone=result;showDocuments(result);
-  }catch(e){documentsStatus.textContent=e.shortMessage||e.message}
-  finally{refreshDocuments()}
-};
-function showDocuments(result){
-  documentsStatus.textContent='DocumentRegistry saved to document-registry.'+chainId+'.json. Set DOCUMENT_REGISTRY_ADDRESS='+result.documents+' on the CredChain server.';
-  const links=document.querySelector('#documentsLinks');
-  links.replaceChildren();
-  for(const [label,href] of [['DocumentRegistry deployment transaction',explorer+'/tx/'+result.transaction],['DocumentRegistry contract',explorer+'/address/'+result.documents]]){
-    const link=document.createElement('a');
-    link.href=href;link.textContent=label;link.target='_blank';link.rel='noopener noreferrer';
-    links.append(link,document.createElement('br'));
-  }
+  };
+  if(done)show(done);
+  else if(!registry)state.textContent='Deploy the main registries first, or set CREDENTIAL_REGISTRY_ADDRESS to your live CredentialRegistry.';
+  refresh();
+  button.onclick=async()=>{
+    button.disabled=true;
+    try{
+      const credentials=registry||completed.credentials;
+      const wallet=window.ethereum?.providers?.find(p=>p.isMetaMask)||window.ethereum;
+      if(!wallet?.isMetaMask)throw Error('Open this page with MetaMask.');
+      await switchWalletNetwork(wallet,network);
+      await wallet.request({method:'eth_requestAccounts'});
+      const provider=new BrowserProvider(wallet);
+      const signer=await provider.getSigner();
+      let hash=localStorage.getItem(storageKey);
+      if(!hash){
+        state.textContent='Confirm '+addon.name+' in MetaMask. Use the registry administrator wallet.';
+        const artifact=artifacts[addon.name];
+        const contract=await new ContractFactory(artifact.abi,artifact.bytecode,signer).deploy(credentials);
+        hash=contract.deploymentTransaction().hash;
+        localStorage.setItem(storageKey,hash);
+      }
+      state.textContent='Waiting for '+addon.name+' · '+hash;
+      let receipt=await provider.getTransactionReceipt(hash);
+      if(!receipt)receipt=await provider.waitForTransaction(hash,1,120000);
+      if(receipt?.status===0){localStorage.removeItem(storageKey);throw Error(addon.name+' reverted. You can retry.')}
+      if(!receipt?.contractAddress)throw Error('The transaction is still pending. Reopen this screen to resume.');
+      const response=await fetch('/save-addon',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:addon.name,transaction:hash})});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error);
+      localStorage.removeItem(storageKey);
+      done=result;show(result);
+    }catch(e){state.textContent=e.shortMessage||e.message}
+    finally{refresh()}
+  };
 }
-

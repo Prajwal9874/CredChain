@@ -50,3 +50,49 @@ grant execute on function public.credchain_link_wallet(uuid,text,text) to servic
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('credchain-documents', 'credchain-documents', false, 2097152, array['application/pdf'])
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- Application reviews. Access itself is granted on-chain; these columns record the decision and note.
+alter table public.credchain_profiles add column if not exists status text not null default 'pending';
+alter table public.credchain_profiles add column if not exists review_note text;
+alter table public.credchain_profiles add column if not exists reviewed_at timestamptz;
+alter table public.credchain_profiles add column if not exists reviewed_by text;
+do $$ begin
+ alter table public.credchain_profiles add constraint credchain_profiles_status_check check (status in ('pending','approved','rejected'));
+exception when duplicate_object then null;
+end $$;
+grant update on public.credchain_profiles to service_role;
+
+-- Sign-in state, kept here so restarts do not sign users out. Tokens are stored as SHA-256 hashes.
+create table if not exists public.credchain_sessions (
+ token_hash text primary key check (token_hash ~ '^[0-9a-f]{64}$'),
+ user_id uuid not null references auth.users(id) on delete cascade,
+ wallet text not null check (wallet ~ '^0x[0-9a-f]{40}$'),
+ email text not null,
+ expires_at timestamptz not null
+);
+create table if not exists public.credchain_challenges (
+ nonce uuid primary key,
+ user_id uuid not null references auth.users(id) on delete cascade,
+ wallet text not null check (wallet ~ '^0x[0-9a-f]{40}$'),
+ email text not null,
+ message text not null,
+ expires_at timestamptz not null
+);
+create index if not exists credchain_sessions_expiry on public.credchain_sessions (expires_at);
+create index if not exists credchain_challenges_expiry on public.credchain_challenges (expires_at);
+alter table public.credchain_sessions enable row level security;
+alter table public.credchain_challenges enable row level security;
+revoke all on public.credchain_sessions, public.credchain_challenges from public, anon, authenticated;
+grant select, insert, delete on public.credchain_sessions, public.credchain_challenges to service_role;
+
+-- Uploaded certificate PDFs, tracked until attached on-chain so abandoned uploads can be removed.
+create table if not exists public.credchain_documents (
+ sha256 text not null check (sha256 ~ '^0x[0-9a-f]{64}$'),
+ digest text not null check (digest ~ '^0x[0-9a-f]{64}$'),
+ uploaded_at timestamptz not null default now(),
+ attached boolean not null default false,
+ primary key (sha256, digest)
+);
+alter table public.credchain_documents enable row level security;
+revoke all on public.credchain_documents from public, anon, authenticated;
+grant select, insert, update, delete on public.credchain_documents to service_role;

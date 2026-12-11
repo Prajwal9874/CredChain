@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserProvider, Contract, ZeroHash, id } from 'ethers';
 import ganache from 'ganache';
-import { compile, deploy, deployDocuments, role } from '../lib/chain.mjs';
+import { compile, deploy, deployAddon, role } from '../lib/chain.mjs';
 import { pdfHash } from '../lib/document.mjs';
 
 test('certificate PDF hashes attach only through the issuing wallet', async () => {
@@ -12,7 +12,7 @@ test('certificate PDF hashes attach only through the issuing wallet', async () =
     const [admin,issuer,student,other]=await Promise.all([0,1,2,3].map(index=>provider.getSigner(index)));
     const {artifacts}=compile();
     const addresses=await deploy(artifacts,admin);
-    const documentsAddress=await deployDocuments(artifacts,admin,addresses.credentials);
+    const documentsAddress=await deployAddon(artifacts,admin,'DocumentRegistry',addresses.credentials);
     const s=new Contract(addresses.students,artifacts.StudentRegistry.abi,admin);
     const c=new Contract(addresses.credentials,artifacts.CredentialRegistry.abi,admin);
     const d=new Contract(documentsAddress,artifacts.DocumentRegistry.abi,provider);

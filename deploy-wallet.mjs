@@ -4,8 +4,9 @@ import { Contract, Interface, JsonRpcProvider, ZeroHash, getAddress } from 'ethe
 import { compile } from './lib/chain.mjs';
 
 import { chainConfig } from './lib/network.mjs';
+import { addons, addonFile, savedAddon } from './lib/addons.mjs';
 
-const {rpcUrl,publicNetwork,verificationFile,deploymentFile:saved,documentsFile}=chainConfig();
+const {rpcUrl,publicNetwork,verificationFile,deploymentFile:saved}=chainConfig();
 const {artifacts,input}=compile();
 const provider=new JsonRpcProvider(rpcUrl);
 const host='127.0.0.1:4395';
@@ -21,14 +22,14 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET' && req.url==='/artifacts'){
       const deployment=fs.existsSync(saved)?JSON.parse(fs.readFileSync(saved,'utf8')):null;
-      const documents=fs.existsSync(documentsFile)?JSON.parse(fs.readFileSync(documentsFile,'utf8')):null;
-      return json(200,{artifacts,network:publicNetwork,deployment,registry:credentialRegistry(deployment),documents});
+      const extras=addons.map(addon=>({name:addon.name,key:addon.key,label:addon.label,env:addon.env,saved:savedAddon(addon,publicNetwork.chainId)}));
+      return json(200,{artifacts,network:publicNetwork,deployment,registry:credentialRegistry(deployment),addons:extras});
     }
-    if(req.method!=='POST'||!['/save','/save-documents'].includes(req.url)||req.headers.origin!==origin)return json(404,{error:'Invalid request.'});
+    if(req.method!=='POST'||!['/save','/save-addon'].includes(req.url)||req.headers.origin!==origin)return json(404,{error:'Invalid request.'});
     let raw='';
     for await(const chunk of req){raw+=chunk;if(raw.length>1024)throw Error('Invalid request size.')}
     const hashes=JSON.parse(raw);
-    if(req.url==='/save-documents')return json(200,await saveDocuments(hashes.documents));
+    if(req.url==='/save-addon')return json(200,await saveAddon(hashes.name,hashes.transaction));
     if(![hashes.students,hashes.credentials].every(h=>typeof h==='string'&&/^0x[0-9a-f]{64}$/i.test(h)))throw Error('Two transaction hashes are required.');
     if((await provider.getNetwork()).chainId!==BigInt(publicNetwork.chainId))throw Error('RPC chain does not match '+publicNetwork.name+'.');
     const student=await validate(hashes.students,artifacts.StudentRegistry.bytecode);
@@ -52,20 +53,24 @@ function credentialRegistry(deployment){
   const address=deployment?.credentials||process.env.CREDENTIAL_REGISTRY_ADDRESS;
   return address?getAddress(address):null;
 }
-async function saveDocuments(hash){
+// Add-on contracts link to the existing CredentialRegistry, so existing records are kept.
+async function saveAddon(name,hash){
+  const addon=addons.find(a=>a.name===name);
+  if(!addon)throw Error('Unknown add-on contract.');
   if(typeof hash!=='string'||!/^0x[0-9a-f]{64}$/i.test(hash))throw Error('A transaction hash is required.');
-  if(fs.existsSync(documentsFile))throw Error('A DocumentRegistry is already saved in '+documentsFile+'.');
+  const file=addonFile(addon,publicNetwork.chainId);
+  if(fs.existsSync(file))throw Error('A '+name+' is already saved in '+file+'.');
   const deployment=fs.existsSync(saved)?JSON.parse(fs.readFileSync(saved,'utf8')):null;
   const registry=credentialRegistry(deployment);
-  if(!registry)throw Error('Set CREDENTIAL_REGISTRY_ADDRESS or keep '+saved+' to link the DocumentRegistry.');
+  if(!registry)throw Error('Set CREDENTIAL_REGISTRY_ADDRESS or keep '+saved+' to link the '+name+'.');
   if((await provider.getNetwork()).chainId!==BigInt(publicNetwork.chainId))throw Error('RPC chain does not match '+publicNetwork.name+'.');
-  const constructorArgs=new Interface(artifacts.DocumentRegistry.abi).encodeDeploy([registry]);
-  const documents=await validate(hash,artifacts.DocumentRegistry.bytecode+constructorArgs.slice(2));
+  const constructorArgs=new Interface(artifacts[name].abi).encodeDeploy([registry]);
+  const contract=await validate(hash,artifacts[name].bytecode+constructorArgs.slice(2));
   const credentials=new Contract(registry,artifacts.CredentialRegistry.abi,provider);
-  if(!await credentials.hasRole(ZeroHash,documents.owner))throw Error('Deploy the DocumentRegistry from the CredentialRegistry administrator wallet.');
-  const result={chainId:publicNetwork.chainId,credentials:registry,documents:documents.address,transaction:hash};
+  if(!await credentials.hasRole(ZeroHash,contract.owner))throw Error('Deploy the '+name+' from the CredentialRegistry administrator wallet.');
+  const result={chainId:publicNetwork.chainId,credentials:registry,[addon.key]:contract.address,transaction:hash};
   fs.writeFileSync(verificationFile,JSON.stringify(input));
-  fs.writeFileSync(documentsFile,JSON.stringify(result,null,2),{flag:'wx'});
+  fs.writeFileSync(file,JSON.stringify(result,null,2),{flag:'wx'});
   return result;
 }
 server.listen(4395,'127.0.0.1',()=>console.log('Open '+origin+' in your MetaMask browser.'));

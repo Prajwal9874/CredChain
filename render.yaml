@@ -27,3 +27,7 @@ services:
         sync: false
       - key: DOCUMENT_REGISTRY_ADDRESS
         sync: false
+      - key: REVOCATION_REGISTRY_ADDRESS
+        sync: false
+      - key: CLIENT_IP_HEADER
+        value: x-forwarded-for
