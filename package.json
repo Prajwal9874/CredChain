@@ -2,7 +2,6 @@
   "dependencies": {
     "@openzeppelin/contracts": "5.4.0",
     "ethers": "6.15.0",
-    "ganache": "7.9.2",
     "solc": "0.8.30"
   },
   "name": "credchain",
@@ -14,5 +13,8 @@
     "test": "node --test test/*.test.mjs",
     "deploy:wallet": "node --env-file-if-exists=.env deploy-wallet.mjs",
     "verify:etherscan": "node --env-file-if-exists=.env verify-etherscan.mjs"
+  },
+  "devDependencies": {
+    "ganache": "7.9.2"
   }
 }

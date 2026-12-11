@@ -30,7 +30,7 @@ internal static class Launcher {
     static void Main() {
         try {
             string root = AppDomain.CurrentDomain.BaseDirectory;
-            string origin = "http://127.0.0.1:4387";
+            string origin = "https://credchain-dfg0.onrender.com";
             string env = Path.Combine(root, ".env");
             if (File.Exists(env)) {
                 foreach (string line in File.ReadAllLines(env))

@@ -5,8 +5,6 @@ services:
     plan: free
     healthCheckPath: /healthz
     envVars:
-      - key: CREDCHAIN_MODE
-        value: live
       - key: CHAIN_ID
         value: "11155111"
       - key: CHAIN_NAME

@@ -2,18 +2,9 @@
 
 CredChain records academic credentials on an EVM chain. Its public verifier reads the registry without a login. A student can download a private proof and share it with an evaluator, who can verify it without an account.
 
-## Run on this laptop
+## Run CredChain
 
-Double-click **Start CredChain.cmd**, wait for “CredChain ready”, and open **http://127.0.0.1:4387**. Keep the terminal open while using the app. Ctrl+C stops it. From a terminal, use Node.js 24, run `npm install` once and then `npm start`. The local workspace includes installed dependencies.
-
-Local mode starts a persistent Ganache EVM, deploys both Solidity contracts, and creates four demonstration wallets. It stores private details in SQLite under `data/`. The local account chooser is for a single-person demonstration. Keep it on loopback. The generated demo keys are for the local chain only.
-
-1. Select **Verify a sample credential** to view provenance without signing in.
-2. Open **Workspace → Student → My portfolio** and download the sample proof. Sign out, choose **Proof file** in the verifier and upload the JSON. Altering its title breaks the match.
-3. Open **Workspace → Applicant → My portfolio**. Submit a student application and copy its wallet address.
-4. Sign out, choose **Administrator**, open **Review applications**, check the submitted evidence and approve enrollment.
-5. As **Issuer**, open **Issue credential**, paste the approved wallet, and issue a record. The student can download and share its proof. To demonstrate issuer onboarding, use the applicant's first application for issuer eligibility instead.
-6. An administrator can deactivate enrollment or revoke issuer access. Existing credentials retain their original issuer and timestamp.
+Use the [hosted CredChain website](https://credchain-dfg0.onrender.com/) in a browser with MetaMask. For a self-hosted instance, install Node 24, run `npm ci`, configure the environment listed below, then run `npm start` or double-click **Start CredChain.cmd**. Both use the configured testnet and Supabase database.
 
 ## Sepolia and Supabase
 
@@ -21,9 +12,7 @@ Local mode starts a persistent Ganache EVM, deploys both Solidity contracts, and
 2. Copy `.env.example` to `.env` for live operation on your laptop. Set the Supabase URL, publishable key, and server-only service-role key. Leave `INSTITUTION_DOMAINS` empty to accept all confirmed domains.
 3. Enable test networks in MetaMask and fund your intended administrator wallet with test Sepolia ETH. Use a faucet listed in [Ethereum's Sepolia guide](https://ethereum.org/developers/docs/networks/#sepolia). Use your public wallet address for a faucet. Faucet eligibility varies.
 4. Run `npm run deploy:wallet` and open http://127.0.0.1:4395 in Chrome or Edge with MetaMask. **Deploy with MetaMask** switches to Sepolia (chain 11155111), then asks you to approve both deployments. Keep the same wallet for both. When the page reports **Deployment confirmed and saved**, the verified addresses and transaction links are in `deployment.11155111.json`. A new deployment starts with empty enrollment and credential registries.
-5. Run `npm start` with `CREDCHAIN_MODE=live`. Sign in with a confirmed email, connect the same wallet that deployed both contracts, and sign the wallet-link request. Use an administrator to approve student enrollment and issuer access before issuing a credential. Wallets that write on-chain need test ETH.
-
-If StudentRegistry has already been deployed, the Render preview also serves `/setup/?studentTx=TRANSACTION_HASH`. Open that link in the browser with MetaMask and select the original deployer wallet. The page validates the first transaction and submits only CredentialRegistry after you confirm it in MetaMask. It displays both contracts and transactions for the Render administrator to configure.
+5. Run `npm start` after configuring the environment. Sign in with a confirmed email, connect the same wallet that deployed both contracts, and sign the wallet-link request. Use an administrator to approve student enrollment and issuer access before issuing a credential. Wallets that write on-chain need test ETH.
 
 ### Network configuration
 
@@ -51,7 +40,7 @@ Run `npm test` for local-EVM checks covering enrollment, issuer roles, tampering
 
 
 
-Open CredChain.exe from this folder to use the Windows app window. The launcher starts the local Node server if needed and opens Edge or Chrome in app mode. Keep the executable beside server.mjs and node_modules. The app and website share their registry and records. Closing the app window leaves the server available to the website. The desktop source and icon are in desktop/.
+Open CredChain.exe from this folder to open the Render service in an Edge or Chrome app window. You can set APP_ORIGIN locally to point the launcher to a configured self-hosted instance. The desktop source and icon are in desktop/.
 
 
 
@@ -83,5 +72,3 @@ The Dockerfile serves the app and API together. Set STUDENT_REGISTRY_ADDRESS and
 3. In Render, create a Blueprint from the repository. The Blueprint provisions a free Docker web service. Supply the three Supabase variables and the two public contract addresses in the Render dashboard when prompted. Leave INSTITUTION_DOMAINS unset to accept any confirmed email.
 4. Configure email delivery in Supabase. To use Google with MetaMask, enable the Google provider, allow the Render service URL followed by /?oauth=google in Supabase Authentication, and set SUPABASE_GOOGLE_OAUTH=true in Render.
 5. After the service is live, check /healthz, sign in with a verified email and the administrator wallet, and verify a test credential through the public explorer links.
-
-For a hosted read-only preview with sample data, set CREDCHAIN_MODE=preview in Render. Demo sign-in and transaction routes are disabled. The sample registry is reset when Render discards its instance filesystem. Set CREDCHAIN_MODE=live and provide the live configuration to enable sign-in, issuance, and Sepolia Etherscan links.

@@ -10,11 +10,10 @@ const config=await fetch('/api/config').then(r=>r.json());
 const provider=new JsonRpcProvider(location.origin+'/rpc',config.chainId,{staticNetwork:true,batchMaxCount:1,cacheTimeout:-1});
 const students=new Contract(config.addresses.students,config.abis.students,provider);
 const creds=new Contract(config.addresses.credentials,config.abis.credentials,provider);
-const publicWalletNames=new Map(config.demo.filter(d=>d.displayName).map(d=>[d.wallet.toLowerCase(),d.displayName]));
 let ownName=null;
 function walletName(wallet){
  const address=wallet.toLowerCase();
- return (address===auth?.wallet.toLowerCase() && ownName) || publicWalletNames.get(address) || null;
+ return (address===auth?.wallet.toLowerCase() && ownName) || null;
 }
 function walletLine(wallet){
  const name=walletName(wallet);
@@ -36,12 +35,8 @@ async function api(path,body={}){
  const out=await res.json();if(!res.ok){if(res.status===401)save(null);throw Error(out.error)}return out;
 }
 function save(session){if(auth?.wallet!==session?.wallet)ownName=null;auth=session;queuedProof=null;if(auth)sessionStorage.setItem('cc-session',JSON.stringify(auth));else sessionStorage.removeItem('cc-session');$('#account').textContent=auth?(walletName(auth.wallet)||short(auth.wallet)):'Open workspace'}
-save(config.preview?null:auth);
-$('#network').textContent=config.live?config.network.name:config.preview?'Read-only demo':'Local EVM';
-if(config.preview){
- $('#account').hidden=true;
- document.querySelectorAll('nav a:not([href="#verify"])').forEach(link=>link.remove());
-}
+save(auth);
+$('#network').textContent=config.network.name;
 function hero(page,k,title,sub){
  return '<section class="hero" data-page="'+page+'"><div><span class="eyebrow">'+k+'</span><h1>'+title+'</h1><p>'+sub+'</p></div></section>';
 }
@@ -49,11 +44,9 @@ function panel(inner){return '<section class="panel">'+inner+'</section>'}
 function authView(){
  const dialog=$('#dialog');if(!dialog.open)dialog.showModal();
  const a=$('#auth');a.innerHTML=auth?'<p>Connected wallet</p><p class="mono">'+esc(walletLine(auth.wallet))+'</p><button id="logout">Sign out</button>':
- config.live?'<p>Confirm your email, then connect and sign with MetaMask.</p>'+(config.supabase.google?'<button id="google">Continue with Google</button>':'')+'<form id="email">'+field('Email address','email','type="email"')+submit('Send email code')+'</form><div id="otp"></div>':
- '<p>Choose a local demonstration wallet. Each wallet has its own registry permissions.</p><div class="demo">'+config.demo.map((d,i)=>'<button id="demo'+i+'">'+d.name+'</button>').join('')+'</div>';
+ '<p>Confirm your email, then connect and sign with MetaMask.</p>'+(config.supabase.google?'<button id="google">Continue with Google</button>':'')+'<form id="email">'+field('Email address','email','type="email"')+submit('Send email code')+'</form><div id="otp"></div>';
  a.insertAdjacentHTML('beforeend','<p id="authStatus" role="status"></p>');
  wire('#logout','click',async()=>{try{await api('logout')}finally{save(null);dialog.close();await render()}});
- config.demo.forEach((d,i)=>wire('#demo'+i,'click',async()=>{save(await api('demo',{index:i}));dialog.close();await render()}));
  wire('#google','click',startGoogleSignIn);
  wire('#email','submit',async e=>{
   const email=data(e.target).email;
@@ -115,15 +108,13 @@ async function walletSigner(){
  return new BrowserProvider(ethereum).getSigner();
 }
 async function send(contract,method,args){
- if(!config.live)return (await api('transaction',{to:contract.target,data:contract.interface.encodeFunctionData(method,args)})).hash;
  const signer=await walletSigner();if((await signer.getAddress()).toLowerCase()!==auth.wallet.toLowerCase())throw Error('Select the wallet used to sign in.');
  const tx=await contract.connect(signer)[method](...args);await tx.wait();return tx.hash;
 }
 function verifyForm(){
  const names={digest:'Credential ID',wallet:'Student wallet',file:'Proof file',batch:'Batch check'};
  return panel('<h2>Look up a record</h2><div class="tabs">'+Object.entries(names).map(([k,n])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'" aria-label="'+n+'" aria-pressed="'+(tab===k)+'">'+n+'</button>').join('')+'</div><form id="lookup"><div class="row">'+
- (tab==='batch'?'<label>Credential IDs<textarea name="ids" required maxlength="4000" placeholder="Paste up to 50 IDs, one per line"></textarea></label>':tab==='file'?field('Credential proof or transcript bundle','file','type="file" accept=".json,application/json"'):field(names[tab], 'query','spellcheck="false" placeholder="'+(tab==='wallet'?'0x… student address':'0x… credential digest')+'"'))+submit('Verify')+'</div></form>'+
- (config.example?'<button class="link" id="example">Verify a sample credential →</button>':'') );
+ (tab==='batch'?'<label>Credential IDs<textarea name="ids" required maxlength="4000" placeholder="Paste up to 50 IDs, one per line"></textarea></label>':tab==='file'?field('Credential proof or transcript bundle','file','type="file" accept=".json,application/json"'):field(names[tab], 'query','spellcheck="false" placeholder="'+(tab==='wallet'?'0x… student address':'0x… credential digest')+'"'))+submit('Verify')+'</div></form>');
 }
 async function record(digest,provided){
  if(!/^0x[0-9a-fA-F]{64}$/.test(digest))throw Error('Enter a 32-byte credential ID beginning with 0x.');
@@ -143,11 +134,8 @@ async function showEvidence(button,transactionHash){
   const digest=button.dataset.evidence;
   const receipt=await api('evidence',{digest,transactionHash});
   if(!receipt)throw Error('The issuing transaction is unavailable from this registry.');
-  const localLink='/?credential='+digest+'&evidence=1#verify';
-  const links=config.live
-    ? '<a class="button" href="' +esc(config.network.explorerUrl)+'/block/'+receipt.blockNumber+'" target="_blank" rel="noopener noreferrer">Open block '+receipt.blockNumber+'</a><a class="button" href="' +esc(config.network.explorerUrl)+'/tx/'+receipt.transactionHash+'" target="_blank" rel="noopener noreferrer">Open transaction</a>'
-    : '<a class="button" href="'+localLink+'">Link to local block details</a>';
-  target.innerHTML='<h4>'+ (config.live?esc(config.network.name):'Local demo chain')+'</h4><dl><dt>Block</dt><dd>'+receipt.blockNumber+'</dd><dt>Block hash</dt><dd class="mono">'+esc(receipt.blockHash)+'</dd><dt>Transaction</dt><dd class="mono">'+esc(receipt.transactionHash)+'</dd></dl><div class="actions">'+links+'</div>';
+  const links='<a class="button" href="' +esc(config.network.explorerUrl)+'/block/'+receipt.blockNumber+'" target="_blank" rel="noopener noreferrer">Open block '+receipt.blockNumber+'</a><a class="button" href="' +esc(config.network.explorerUrl)+'/tx/'+receipt.transactionHash+'" target="_blank" rel="noopener noreferrer">Open transaction</a>';
+  target.innerHTML='<h4>'+ esc(config.network.name)+'</h4><dl><dt>Block</dt><dd>'+receipt.blockNumber+'</dd><dt>Block hash</dt><dd class="mono">'+esc(receipt.blockHash)+'</dd><dt>Transaction</dt><dd class="mono">'+esc(receipt.transactionHash)+'</dd></dl><div class="actions">'+links+'</div>';
   button.hidden=true;
  }catch(e){target.textContent=e.message;button.disabled=false}
 }
@@ -157,7 +145,7 @@ function display(records,title,more=''){
  document.querySelectorAll('[data-print]').forEach(b=>b.onclick=()=>previewCertificate(records.find(r=>r.digest===b.dataset.print),esc));
  document.querySelectorAll('[data-share]').forEach(b=>b.onclick=async()=>{
   const link=new URL('/',location.origin);link.searchParams.set('credential',b.dataset.share);link.hash='verify';
-  try{await navigator.clipboard.writeText(link.href);status((config.live||config.preview)?'Verification link copied.':'Link copied. This local registry link opens on this laptop.')}
+  try{await navigator.clipboard.writeText(link.href);status('Verification link copied.')}
   catch{status('Verification link: '+link.href)}
  });
  document.querySelectorAll('[data-download]').forEach(btn=>btn.onclick=()=>{
@@ -174,13 +162,12 @@ async function portfolio(wallet,page=0){
 async function render(){
  const gen=++generation;const route=location.hash.slice(1)||'verify';
  const pages={verify:['PUBLIC VERIFIER','Verify a credential','Check academic records against the registry and trace them to the issuing wallet.'],portfolio:['STUDENT WORKSPACE','My portfolio','Manage your enrollment and download proofs to share with evaluators.'],issue:['ISSUER WORKSPACE','Issue a credential','Record a course, internship or certification for an enrolled student.'],review:['ADMINISTRATION','Review applications','Check identities and evidence before granting registry permissions.']};
- if(!pages[route] || (config.preview && route!=='verify')){location.hash='verify';return}
+ if(!pages[route]){location.hash='verify';return}
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===('#'+route)));
  $('#main').innerHTML=hero(route,...pages[route])+'<div id="body"></div><p id="status" role="status"></p><div id="results" aria-live="polite"></div>';
  const body=$('#body');
  if(route==='verify'){
-  body.innerHTML='<div class="verify-layout">'+verifyForm()+'<section class="ledger"><h2>Registry details</h2><dl><dt>Network</dt><dd>'+ (config.live?esc(config.network.name):config.preview?'Hosted demo chain':'Local demonstration')+'</dd><dt>Chain ID</dt><dd>'+config.chainId+'</dd><dt>Credential registry</dt><dd title="'+esc(creds.target)+'">'+short(creds.target)+'</dd></dl></section></div>';
-  if(config.preview)body.insertAdjacentHTML('afterbegin','<p class="notice">Read-only preview with sample credentials on a hosted demo chain. Sign-in and issuance require a live testnet registry.</p>');
+  body.innerHTML='<div class="verify-layout">'+verifyForm()+'<section class="ledger"><h2>Registry details</h2><dl><dt>Network</dt><dd>'+ esc(config.network.name)+'</dd><dt>Chain ID</dt><dd>'+config.chainId+'</dd><dt>Credential registry</dt><dd title="'+esc(creds.target)+'">'+short(creds.target)+'</dd></dl></section></div>';
   const incoming=new URL(location.href).searchParams.get('credential');
   if(incoming){
    const showBlock=new URL(location.href).searchParams.get('evidence')==='1';
@@ -193,7 +180,6 @@ async function render(){
    }catch(e){if(gen===generation)status(e.message,true)}
   }
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
-  wire('#example','click',async()=>{status('');display([await record(config.example)],'Verification result')});
   wire('#lookup','submit',async e=>{
    $('#results').innerHTML='';status('Reading registry…');
    const v=data(e.target);if(tab==='batch')await verifyBatch(v.ids,creds,esc);else if(tab==='wallet')await portfolio(v.query.trim());

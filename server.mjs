@@ -6,13 +6,11 @@ import { issuanceEvidence } from './lib/evidence.mjs';
 import { verifyEmail } from './lib/identity.mjs';
 import { canonical } from './public/proof.js';
 import { role as issuerRole } from './lib/chain.mjs';
-import { chainConfig } from './lib/network.mjs';
 import { startRuntime } from './lib/runtime.mjs';
 
-const {live,evm,wallets,store,students,credentials,artifacts,config}=await startRuntime();
+const {store,students,credentials,config}=await startRuntime();
 const port=Number(process.env.PORT||4387);
 const origin=new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://127.0.0.1:'+port).origin;
-if(!live && !config.preview && new URL(origin).hostname!=='127.0.0.1') throw Error('Local demo sign-in requires a loopback origin.');
 async function isAdministrator(wallet) {
   const roles=await Promise.all([students.hasRole(ZeroHash,wallet), credentials.hasRole(ZeroHash,wallet)]);
   return roles.every(Boolean);
@@ -23,11 +21,6 @@ setInterval(()=>{for(const map of [challenges,sessions]) for(const [key,v] of ma
 const textField=(value,max)=>{if(typeof value!=='string'||!value.trim()||value.length>max) throw Error('Check the required fields and their lengths.');return value.trim()};
 const files={'/':'public/index.html','/app.js':'public/app.js','/style.css':'public/style.css','/proof.js':'public/proof.js','/ethers.js':'node_modules/ethers/dist/ethers.min.js'};
 for (const file of ['manifest.webmanifest','icon-192.png','icon-512.png','sw.js','offline.html','edition.css','experience.js','batch.js','transcript.js','wallet-network.js','atlas.css','atrium.jpg']) files['/'+file]='public/'+file;
-const setupNetwork=config.preview?chainConfig().publicNetwork:null;
-if(setupNetwork){
-  files['/setup/']='desktop/deploy.html';
-  files['/setup/deploy.js']='desktop/deploy-browser.js';
-}
 const mime={jpg:'image/jpeg',css:'text/css',js:'text/javascript',webmanifest:'application/manifest+json',png:'image/png',html:'text/html; charset=utf-8'};
 const server=http.createServer(async(req,res)=>{
  try {
@@ -42,12 +35,6 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET' && Object.hasOwn(files,path)){
     res.setHeader('Content-Type',mime[files[path].split('.').pop()]);
     res.end(fs.readFileSync(files[path]));return;
-  }
-  if(req.method==='GET' && path==='/setup' && setupNetwork){
-    res.writeHead(308,{Location:'/setup/'+url.search});return res.end();
-  }
-  if(req.method==='GET' && path==='/setup/artifacts' && setupNetwork){
-    return json({artifacts,network:setupNetwork,deployment:null,hosted:true});
   }
   if(req.method==='GET' && path==='/api/config') return json(config);
   if(req.method!=='POST'||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json')) throw Error('Use the CredChain application origin.');
@@ -66,13 +53,7 @@ const server=http.createServer(async(req,res)=>{
     if(!hashPattern.test(b.digest)|| (b.transactionHash&&!hashPattern.test(b.transactionHash)))throw Error('Invalid credential or transaction ID.');
     return json(await issuanceEvidence(credentials,b.digest.toLowerCase(),b.transactionHash));
   }
-  if(config.preview){res.statusCode=403;throw Error('This hosted preview is read-only.')}
-  if(path==='/api/demo'&&!live){
-    const wallet=wallets[Number(b.index)];if(!wallet)throw Error('Unknown demo identity.');
-    const key=randomUUID();sessions.set(key,{wallet:wallet.address.toLowerCase(),user_id:wallet.address.toLowerCase(),email:'applicant@northfield.example',exp:Date.now()+3600000});
-    return json({token:key,wallet:wallet.address});
-  }
-  if(path==='/api/challenge'&&live){
+  if(path==='/api/challenge'){
     const wallet=getAddress(b.wallet).toLowerCase();
     const reply=await fetch(config.supabase.url+'/auth/v1/user',{headers:{apikey:config.supabase.key,Authorization:'Bearer '+b.accessToken}});
     if(!reply.ok)throw Error('Sign in with your email.');
@@ -81,7 +62,7 @@ const server=http.createServer(async(req,res)=>{
     const nonce=randomUUID(),message=['CredChain wallet sign-in',origin,wallet,user.id,nonce,new Date(expires()).toISOString()].join('\n');
     challenges.set(nonce,{wallet,user_id:user.id,email,message,exp:expires()});return json({nonce,message});
   }
-  if(path==='/api/login'&&live){
+  if(path==='/api/login'){
     const c=challenges.get(b.nonce);challenges.delete(b.nonce);
     if(!c||c.exp<Date.now()||verifyMessage(c.message,b.signature).toLowerCase()!==c.wallet)throw Error('Wallet sign-in failed. Try again.');
     if(!await store.linkWallet(c.user_id,c.wallet,c.email))throw Error('This wallet or account already has a different link. Use the originally linked wallet and email.');
@@ -90,8 +71,8 @@ const server=http.createServer(async(req,res)=>{
   if(!authenticated){res.statusCode=401;throw Error('Sign in to open this workspace.')}
   const wallet=session.wallet;
   if(path==='/api/logout'){sessions.delete(token);return json({ok:true})}
-  const profile=live || path==='/api/me' || path==='/api/apply' ? await store.profile(wallet) : null;
-  if(live && profile && profile.user_id!==session.user_id){
+  const profile=await store.profile(wallet);
+  if(profile && profile.user_id!==session.user_id){
     sessions.delete(token);res.statusCode=403;throw Error('This wallet is linked to a different account.');
   }
   if(path==='/api/me'){
@@ -119,19 +100,10 @@ const server=http.createServer(async(req,res)=>{
     const p=await store.proof(b.digest);
     return json(p && [p.student,p.issuer].includes(wallet)?p:null);
   }
-  if(path==='/api/transaction'&&!live){
-    const allowed=[students.target,credentials.target].map(x=>x.toLowerCase());
-    if(!allowed.includes(String(b.to).toLowerCase()))throw Error('Unknown registry.');
-    const hash=await evm.request({method:'eth_sendTransaction',params:[{from:wallet,to:b.to,data:b.data,gas:'0x100000'}]});
-    const receipt=await evm.request({method:'eth_getTransactionReceipt',params:[hash]});
-    if(receipt.status!=='0x1') throw Error('The registry rejected this transaction.');
-    return json({hash});
-  }
   res.statusCode=404;throw Error('Unknown endpoint.');
  } catch(e){res.statusCode=res.statusCode>=400?res.statusCode:400;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({error:e.shortMessage||e.message||'Request failed.'}))}
 });
 const bindAddress=process.env.BIND_ADDRESS||'127.0.0.1';
-if(!live && !config.preview && bindAddress!=='127.0.0.1')throw Error('Demo mode only listens on loopback.');
 if(bindAddress!=='127.0.0.1' && new URL(origin).protocol!=='https:')throw Error('Public deployments require an HTTPS APP_ORIGIN.');
-server.listen(port,bindAddress,()=>console.log('CredChain ready at '+origin+' ('+(live?config.network.name:'local EVM')+')'));
+server.listen(port,bindAddress,()=>console.log('CredChain ready at '+origin+' ('+config.network.name+')'));
 
