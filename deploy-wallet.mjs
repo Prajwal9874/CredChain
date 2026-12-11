@@ -1,11 +1,11 @@
 import http from 'node:http';
 import fs from 'node:fs';
-import { Contract, Interface, JsonRpcProvider } from 'ethers';
+import { Contract, Interface, JsonRpcProvider, ZeroHash, getAddress } from 'ethers';
 import { compile } from './lib/chain.mjs';
 
 import { chainConfig } from './lib/network.mjs';
 
-const {rpcUrl,publicNetwork,verificationFile,deploymentFile:saved}=chainConfig();
+const {rpcUrl,publicNetwork,verificationFile,deploymentFile:saved,documentsFile}=chainConfig();
 const {artifacts,input}=compile();
 const provider=new JsonRpcProvider(rpcUrl);
 const host='127.0.0.1:4395';
@@ -21,19 +21,16 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET' && req.url==='/artifacts'){
       const deployment=fs.existsSync(saved)?JSON.parse(fs.readFileSync(saved,'utf8')):null;
-      return json(200,{artifacts,network:publicNetwork,deployment});
+      const documents=fs.existsSync(documentsFile)?JSON.parse(fs.readFileSync(documentsFile,'utf8')):null;
+      return json(200,{artifacts,network:publicNetwork,deployment,registry:credentialRegistry(deployment),documents});
     }
-    if(req.method!=='POST'||req.url!=='/save'||req.headers.origin!==origin)return json(404,{error:'Invalid request.'});
+    if(req.method!=='POST'||!['/save','/save-documents'].includes(req.url)||req.headers.origin!==origin)return json(404,{error:'Invalid request.'});
     let raw='';
     for await(const chunk of req){raw+=chunk;if(raw.length>1024)throw Error('Invalid request size.')}
     const hashes=JSON.parse(raw);
+    if(req.url==='/save-documents')return json(200,await saveDocuments(hashes.documents));
     if(![hashes.students,hashes.credentials].every(h=>typeof h==='string'&&/^0x[0-9a-f]{64}$/i.test(h)))throw Error('Two transaction hashes are required.');
     if((await provider.getNetwork()).chainId!==BigInt(publicNetwork.chainId))throw Error('RPC chain does not match '+publicNetwork.name+'.');
-    async function validate(hash,creationData){
-      const [tx,receipt]=await Promise.all([provider.getTransaction(hash),provider.getTransactionReceipt(hash)]);
-      if(!receipt||receipt.status!==1||!receipt.contractAddress||tx?.to!==null||tx.data.toLowerCase()!==creationData.toLowerCase())throw Error('Could not verify the contract creation transaction. If the RPC has not indexed it yet, retry Save deployment.');
-      return {address:receipt.contractAddress,owner:tx.from};
-    }
     const student=await validate(hashes.students,artifacts.StudentRegistry.bytecode);
     const constructorArgs=new Interface(artifacts.CredentialRegistry.abi).encodeDeploy([student.address]);
     const credential=await validate(hashes.credentials,artifacts.CredentialRegistry.bytecode+constructorArgs.slice(2));
@@ -45,5 +42,31 @@ const server=http.createServer(async(req,res)=>{
     json(200,deployment);
   }catch(e){json(400,{error:e.shortMessage||e.message})}
 });
+async function validate(hash,creationData){
+  const [tx,receipt]=await Promise.all([provider.getTransaction(hash),provider.getTransactionReceipt(hash)]);
+  if(!receipt||receipt.status!==1||!receipt.contractAddress||tx?.to!==null||tx.data.toLowerCase()!==creationData.toLowerCase())throw Error('Could not verify the contract creation transaction. If the RPC has not indexed it yet, retry Save deployment.');
+  return {address:receipt.contractAddress,owner:tx.from};
+}
+// The existing CredentialRegistry, from the saved deployment or the live app's environment.
+function credentialRegistry(deployment){
+  const address=deployment?.credentials||process.env.CREDENTIAL_REGISTRY_ADDRESS;
+  return address?getAddress(address):null;
+}
+async function saveDocuments(hash){
+  if(typeof hash!=='string'||!/^0x[0-9a-f]{64}$/i.test(hash))throw Error('A transaction hash is required.');
+  if(fs.existsSync(documentsFile))throw Error('A DocumentRegistry is already saved in '+documentsFile+'.');
+  const deployment=fs.existsSync(saved)?JSON.parse(fs.readFileSync(saved,'utf8')):null;
+  const registry=credentialRegistry(deployment);
+  if(!registry)throw Error('Set CREDENTIAL_REGISTRY_ADDRESS or keep '+saved+' to link the DocumentRegistry.');
+  if((await provider.getNetwork()).chainId!==BigInt(publicNetwork.chainId))throw Error('RPC chain does not match '+publicNetwork.name+'.');
+  const constructorArgs=new Interface(artifacts.DocumentRegistry.abi).encodeDeploy([registry]);
+  const documents=await validate(hash,artifacts.DocumentRegistry.bytecode+constructorArgs.slice(2));
+  const credentials=new Contract(registry,artifacts.CredentialRegistry.abi,provider);
+  if(!await credentials.hasRole(ZeroHash,documents.owner))throw Error('Deploy the DocumentRegistry from the CredentialRegistry administrator wallet.');
+  const result={chainId:publicNetwork.chainId,credentials:registry,documents:documents.address,transaction:hash};
+  fs.writeFileSync(verificationFile,JSON.stringify(input));
+  fs.writeFileSync(documentsFile,JSON.stringify(result,null,2),{flag:'wx'});
+  return result;
+}
 server.listen(4395,'127.0.0.1',()=>console.log('Open '+origin+' in your MetaMask browser.'));
 

@@ -1,8 +1,9 @@
-import {BrowserProvider,JsonRpcProvider,Contract,ZeroAddress,getAddress,id,randomBytes,hexlify} from '/ethers.js';
+import {BrowserProvider,JsonRpcProvider,Contract,ZeroAddress,ZeroHash,getAddress,id,randomBytes,hexlify} from '/ethers.js';
 import {switchWalletNetwork} from '/wallet-network.js';
 import {verifyBatch} from '/batch.js';
 import {previewCertificate} from '/experience.js';
 import {openTranscript,readProofFile} from '/transcript.js';
+import {openDocument,documentLink,sha256,maxPdfBytes} from '/document.js';
 import {canonical} from './proof.js';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -10,6 +11,12 @@ const config=await fetch('/api/config').then(r=>r.json());
 const provider=new JsonRpcProvider(location.origin+'/rpc',config.chainId,{staticNetwork:true,batchMaxCount:1,cacheTimeout:-1});
 const students=new Contract(config.addresses.students,config.abis.students,provider);
 const creds=new Contract(config.addresses.credentials,config.abis.credentials,provider);
+const docs=config.addresses.documents?new Contract(config.addresses.documents,config.abis.documents,provider):null;
+const showPdf=digest=>openDocument(digest,{documents:docs,network:config.network,evidence:d=>api('document-evidence',{digest:d}),escape:esc});
+async function uploadPdf(digest,bytes){
+ const res=await fetch('/api/document?digest='+digest,{method:'POST',headers:{'Content-Type':'application/pdf',Authorization:'Bearer '+(auth?.token||'')},body:bytes});
+ const out=await res.json();if(!res.ok){if(res.status===401)save(null);throw Error(out.error)}return out.sha256;
+}
 let ownName=null;
 function walletName(wallet){
  const address=wallet.toLowerCase();
@@ -165,11 +172,13 @@ async function record(digest,provided){
  if(!/^0x[0-9a-fA-F]{64}$/.test(digest))throw Error('Enter a 32-byte credential ID beginning with 0x.');
  digest=digest.toLowerCase();const r=await creds.records(digest);
  if(r.issuer===ZeroAddress)throw Error('No credential with this ID exists in this registry.');
+ const attached=docs?await docs.documents(digest):null;
+ const pdf=attached&&attached.sha256Hash!==ZeroHash?attached.sha256Hash:null;
  const proof=provided||(auth?await api('details',{digest}):null);
  if(proof && (hashProof(proof)!==digest||proof.student!==r.student.toLowerCase()||proof.issuer!==r.issuer.toLowerCase()||proof.registry!==creds.target.toLowerCase()||proof.chainId!==String(config.chainId)))throw Error('Credential details do not match the on-chain record.');
- return {digest,proof,issuerLabel:walletLine(r.issuer),studentLabel:walletLine(r.student),issued:new Date(Number(r.issuedAt)*1000).toUTCString(),html:'<article class="item"><span class="tag">'+(proof?'Proof matched':'On-chain record')+'</span><h3 style="margin-top:12px">'+esc(proof?.title||'Credential provenance')+'</h3>'+
+ return {digest,proof,pdf,issuerLabel:walletLine(r.issuer),studentLabel:walletLine(r.student),issued:new Date(Number(r.issuedAt)*1000).toUTCString(),html:'<article class="item"><span class="tag">'+(proof?'Proof matched':'On-chain record')+'</span><h3 style="margin-top:12px">'+esc(proof?.title||'Credential provenance')+'</h3>'+
  (proof?'<p>'+esc(proof.category)+' · '+esc(proof.organization)+'</p><p>'+esc(proof.description)+'</p>':'<p>Upload the holder’s proof file to match its private details.</p>')+
- '<dl>'+[['Issued',new Date(Number(r.issuedAt)*1000).toLocaleString()],['Issuer',walletLine(r.issuer)],['Student',walletLine(r.student)],['Credential ID',digest]].map(([k,v])=>'<dt>'+k+'</dt><dd class="mono">'+esc(v)+'</dd>').join('')+'</dl><div class="actions"><button data-share="'+digest+'">Copy verification link</button><button data-evidence="'+digest+'">View block and transaction</button>'+(proof?'<button data-download="'+digest+'">Download proof</button><button data-print="'+digest+'">View certificate</button>':'')+'</div><div class="chain-evidence" aria-live="polite"></div></article>'};
+ '<dl>'+[['Issued',new Date(Number(r.issuedAt)*1000).toLocaleString()],['Issuer',walletLine(r.issuer)],['Student',walletLine(r.student)],['Credential ID',digest]].map(([k,v])=>'<dt>'+k+'</dt><dd class="mono">'+esc(v)+'</dd>').join('')+'</dl><div class="actions"><button data-share="'+digest+'">Copy verification link</button><button data-evidence="'+digest+'">View block and transaction</button>'+(pdf?'<a class="button" data-pdf="'+digest+'" href="'+esc(documentLink(digest))+'">View certificate PDF</a>':'')+(proof?'<button data-download="'+digest+'">Download proof</button><button data-print="'+digest+'">View certificate</button>':'')+'</div><div class="chain-evidence" aria-live="polite"></div></article>'};
 }
 async function showEvidence(button,transactionHash){
  const target=button.closest('.item').querySelector('.chain-evidence');
@@ -187,7 +196,8 @@ async function showEvidence(button,transactionHash){
 function display(records,title,more=''){
  $('#results').innerHTML=panel('<h2>'+esc(title)+'</h2>'+records.map(r=>r.html).join('')+more);
  document.querySelectorAll('[data-evidence]').forEach(b=>b.onclick=()=>showEvidence(b));
- document.querySelectorAll('[data-print]').forEach(b=>b.onclick=()=>previewCertificate(records.find(r=>r.digest===b.dataset.print),esc));
+ document.querySelectorAll('[data-print]').forEach(b=>b.onclick=()=>previewCertificate(records.find(r=>r.digest===b.dataset.print),esc,showPdf));
+ document.querySelectorAll('[data-pdf]').forEach(a=>a.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;e.preventDefault();void showPdf(a.dataset.pdf)});
  document.querySelectorAll('[data-share]').forEach(b=>b.onclick=async()=>{
   const link=new URL('/',location.origin);link.searchParams.set('credential',b.dataset.share);link.hash='verify';
   try{await navigator.clipboard.writeText(link.href);status('Verification link copied.')}
@@ -241,11 +251,13 @@ async function render(){
   const incoming=new URL(location.href).searchParams.get('credential');
   if(incoming){
    const showBlock=new URL(location.href).searchParams.get('evidence')==='1';
+   const showDocument=new URL(location.href).searchParams.get('pdf')==='1';
    try{
     const row=await record(incoming);
     if(gen===generation){
      display([row],'Verification result');
      if(showBlock)void showEvidence($('[data-evidence]'));
+     if(showDocument){if(row.pdf)void showPdf(row.digest);else status('No certificate PDF is attached to this credential.',true)}
     }
    }catch(e){if(gen===generation)status(e.message,true)}
   }
@@ -298,15 +310,31 @@ async function render(){
     item.querySelector('button').onclick=async e=>{e.target.disabled=true;try{await send(student?students:creds,student?'setEnrollment':active?'revokeRole':'grantRole',student?[p.wallet,!active]:[id('ISSUER_ROLE'),p.wallet]);await render()}catch(err){status(err.shortMessage||err.message,true);e.target.disabled=false}};
    }return;
   }
-  body.innerHTML=panel('<h2>Credential details</h2><form id="issue">'+field('Enrolled student wallet','student','placeholder="0x…"')+'<label>Category<select name="category"><option>Course</option><option>Internship</option><option>Certification</option></select></label>'+field('Credential title','title','maxlength="180"')+field('Issuing organization','organization','maxlength="180" value="'+esc(profile?.organization||'')+'"')+'<label>Description<textarea maxlength="2000" name="description"></textarea></label>'+submit('Issue credential')+'</form>');
+  body.innerHTML=panel('<h2>Credential details</h2><form id="issue">'+field('Enrolled student wallet','student','placeholder="0x…"')+'<label>Category<select name="category"><option>Course</option><option>Internship</option><option>Certification</option></select></label>'+field('Credential title','title','maxlength="180"')+field('Issuing organization','organization','maxlength="180" value="'+esc(profile?.organization||'')+'"')+'<label>Description<textarea maxlength="2000" name="description"></textarea></label>'+(docs?'<label>Certificate PDF (optional, up to 2 MB)<input type="file" name="pdf" accept="application/pdf,.pdf"></label><small>The PDF is stored by its SHA-256 hash, and the hash is recorded on-chain. Anyone with the credential ID can open it.</small>':'')+submit('Issue credential')+'</form>');
   wire('#issue','submit',async e=>{
-   const v=data(e.target);v.student=getAddress(v.student.trim()).toLowerCase();
+   const {pdf:file,...v}=data(e.target);v.student=getAddress(v.student.trim()).toLowerCase();
+   let pdfBytes=null,pdfHash=null;
+   if(file?.size){
+    if(file.size>maxPdfBytes)throw Error('Choose a PDF under 2 MB.');
+    pdfBytes=await file.arrayBuffer();
+    if(new TextDecoder().decode(pdfBytes.slice(0,5))!=='%PDF-')throw Error('The certificate must be a PDF file.');
+    pdfHash=await sha256(pdfBytes);
+   }
    const core={version:'1',chainId:String(config.chainId),registry:creds.target.toLowerCase(),issuer:auth.wallet.toLowerCase(),...v};
    if(!queuedProof||Object.keys(core).some(k=>core[k]!==queuedProof[k]))queuedProof={...core,salt:hexlify(randomBytes(32))};
-   const {digest}=await api('draft',{proof:queuedProof});status('Confirming issuance…');
+   const {digest}=await api('draft',{proof:queuedProof});
+   const attached=pdfHash?(await docs.documents(digest)).sha256Hash:ZeroHash;
+   if(pdfHash&&attached!==ZeroHash&&attached!==pdfHash)throw Error('A different certificate PDF is already attached to this credential.');
+   const attachPdf=pdfHash&&attached===ZeroHash;
+   if(attachPdf){
+    status('Uploading certificate PDF…');
+    if(await uploadPdf(digest,pdfBytes)!==pdfHash)throw Error('The uploaded PDF hash did not match. Try again.');
+   }
+   status('Confirming issuance…');
    const transactionHash=(await creds.records(digest)).issuer===ZeroAddress
      ? await send(creds,'issue',[v.student,digest])
      : undefined;
+   if(attachPdf){status('Confirm the certificate PDF hash in MetaMask…');await send(docs,'attachDocument',[digest,pdfHash])}
    display([await record(digest,queuedProof)],'Credential issued');queuedProof=null;e.target.reset();status('');
    void showEvidence($('[data-evidence]'),transactionHash);
   });

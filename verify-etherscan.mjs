@@ -4,7 +4,7 @@ import { AbiCoder, getAddress } from 'ethers';
 import solc from 'solc';
 import { chainConfig } from './lib/network.mjs';
 
-const {publicNetwork, deploymentFile, verificationFile}=chainConfig();
+const {publicNetwork, deploymentFile, verificationFile, documentsFile}=chainConfig();
 const apiKey=process.env.ETHERSCAN_API_KEY;
 if(!apiKey) throw Error('Set ETHERSCAN_API_KEY in your local environment to submit verification.');
 const deployment=JSON.parse(fs.readFileSync(deploymentFile,'utf8'));
@@ -62,6 +62,10 @@ async function verify(name,contractaddress,constructorArguments){
 try{
   await verify('StudentRegistry',student,'');
   await verify('CredentialRegistry',credential,AbiCoder.defaultAbiCoder().encode(['address'],[student]).slice(2));
+  if(fs.existsSync(documentsFile)){
+    const documents=JSON.parse(fs.readFileSync(documentsFile,'utf8'));
+    await verify('DocumentRegistry',getAddress(documents.documents),AbiCoder.defaultAbiCoder().encode(['address'],[getAddress(documents.credentials)]).slice(2));
+  }
 }catch(error){
   console.error(error.message.replaceAll(apiKey,'[redacted]'));
   process.exitCode=1;

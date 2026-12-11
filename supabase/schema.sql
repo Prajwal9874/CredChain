@@ -45,3 +45,8 @@ end;
 $$;
 revoke all on function public.credchain_link_wallet(uuid,text,text) from public, anon, authenticated;
 grant execute on function public.credchain_link_wallet(uuid,text,text) to service_role;
+
+-- Certificate PDFs, named by SHA-256 hash. The bucket is private; the server reads it with the service role.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('credchain-documents', 'credchain-documents', false, 2097152, array['application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;

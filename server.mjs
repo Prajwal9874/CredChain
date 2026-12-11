@@ -2,13 +2,15 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { ZeroHash, getAddress, verifyMessage, id } from 'ethers';
-import { issuanceEvidence } from './lib/evidence.mjs';
+import { issuanceEvidence, documentEvidence } from './lib/evidence.mjs';
+import { documentStore, pdfHash, maxDocumentBytes } from './lib/document.mjs';
 import { verifyEmail } from './lib/identity.mjs';
 import { canonical } from './public/proof.js';
 import { role as issuerRole } from './lib/chain.mjs';
 import { startRuntime } from './lib/runtime.mjs';
 
-const {store,students,credentials,config}=await startRuntime();
+const {store,students,credentials,documents,config}=await startRuntime();
+const pdfStore=documentStore();
 const port=Number(process.env.PORT||4387);
 const origin=new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://127.0.0.1:'+port).origin;
 async function isAdministrator(wallet) {
@@ -34,7 +36,7 @@ function openSession({user_id,wallet,email}){
 setInterval(()=>{for(const map of [challenges,sessions]) for(const [key,v] of map) if(v.exp<Date.now()) map.delete(key)},60000).unref();
 const textField=(value,max)=>{if(typeof value!=='string'||!value.trim()||value.length>max) throw Error('Check the required fields and their lengths.');return value.trim()};
 const files={'/':'public/index.html','/privacy':'public/privacy.html','/app.js':'public/app.js','/style.css':'public/style.css','/proof.js':'public/proof.js','/ethers.js':'node_modules/ethers/dist/ethers.min.js'};
-for (const file of ['manifest.webmanifest','icon-192.png','icon-512.png','sw.js','offline.html','edition.css','experience.js','batch.js','transcript.js','wallet-network.js','atlas.css','atrium.jpg']) files['/'+file]='public/'+file;
+for (const file of ['manifest.webmanifest','icon-192.png','icon-512.png','sw.js','offline.html','edition.css','experience.js','batch.js','transcript.js','wallet-network.js','atlas.css','atrium.jpg','document.js']) files['/'+file]='public/'+file;
 const mime={jpg:'image/jpeg',css:'text/css',js:'text/javascript',webmanifest:'application/manifest+json',png:'image/png',html:'text/html; charset=utf-8'};
 const server=http.createServer(async(req,res)=>{
  try {
@@ -51,9 +53,21 @@ const server=http.createServer(async(req,res)=>{
     res.end(fs.readFileSync(files[path]));return;
   }
   if(req.method==='GET' && path==='/api/config') return json(config);
-  if(req.method!=='POST'||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json')) throw Error('Use the CredChain application origin.');
-  let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>65000)throw Error('Request too large.')}
-  const b=JSON.parse(raw||'{}');
+  const documentPath=/^\/documents\/([0-9a-f]{64})\.pdf$/.exec(path);
+  if(req.method==='GET' && documentPath){
+    // Anyone with the hash can fetch the PDF; viewers compare it with the on-chain hash.
+    const bytes=documents && await pdfStore.get('0x'+documentPath[1]);
+    if(!bytes){res.statusCode=404;throw Error('Certificate PDF not found.')}
+    res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'inline; filename="CredChain-'+documentPath[1].slice(0,12)+'.pdf"','Cache-Control':'public, max-age=31536000, immutable'});
+    return res.end(bytes);
+  }
+  const upload=path==='/api/document';
+  const type=upload?'application/pdf':'application/json';
+  if(req.method!=='POST'||req.headers.origin!==origin||!req.headers['content-type']?.startsWith(type)) throw Error('Use the CredChain application origin.');
+  const chunks=[];let size=0;
+  for await(const chunk of req){size+=chunk.length;if(size>(upload?maxDocumentBytes:65000)){res.statusCode=413;throw Error(upload?'Choose a PDF under 2 MB.':'Request too large.')}chunks.push(chunk)}
+  const raw=Buffer.concat(chunks);
+  const b=upload?{}:JSON.parse(raw.toString('utf8')||'{}');
   const token=req.headers.authorization?.replace(/^Bearer /,'');
   const session=sessions.get(token);
   const authenticated=session && session.exp>Date.now();
@@ -66,6 +80,11 @@ const server=http.createServer(async(req,res)=>{
     const hashPattern=/^0x[0-9a-f]{64}$/i;
     if(!hashPattern.test(b.digest)|| (b.transactionHash&&!hashPattern.test(b.transactionHash)))throw Error('Invalid credential or transaction ID.');
     return json(await issuanceEvidence(credentials,b.digest.toLowerCase(),b.transactionHash));
+  }
+  if(path==='/api/document-evidence'){
+    if(!documents)throw Error('Certificate PDFs are not configured.');
+    if(!/^0x[0-9a-f]{64}$/i.test(b.digest))throw Error('Invalid credential ID.');
+    return json(await documentEvidence(documents,b.digest.toLowerCase()));
   }
   if(path==='/api/session'){
     const account=await verifiedAccount(b.accessToken);
@@ -114,6 +133,17 @@ const server=http.createServer(async(req,res)=>{
     if(p.issuer!==wallet || p.chainId!==String(config.chainId)||p.registry!==credentials.target.toLowerCase()||!await credentials.hasRole(issuerRole,wallet)||!await students.enrolled(p.student))throw Error('An approved issuer and enrolled student are required.');
     if(!await store.proof(digest)) await store.addProof(digest,p);
     return json({digest});
+  }
+  if(path==='/api/document'){
+    // Stored before the on-chain attachment, like the proof itself.
+    if(!documents)throw Error('Certificate PDFs are not configured.');
+    const digest=url.searchParams.get('digest')||'';
+    if(!/^0x[0-9a-f]{64}$/.test(digest))throw Error('Invalid digest.');
+    const p=await store.proof(digest);
+    if(!p||p.issuer!==wallet||!await credentials.hasRole(issuerRole,wallet))throw Error('Only the issuing wallet can upload this credential’s PDF.');
+    const sha256=pdfHash(raw);
+    await pdfStore.put(sha256,raw);
+    return json({sha256});
   }
   if(path==='/api/details'){
     if(!/^0x[0-9a-f]{64}$/.test(b.digest)) throw Error('Invalid digest.');

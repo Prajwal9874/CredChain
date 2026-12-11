@@ -25,3 +25,5 @@ services:
         sync: false
       - key: CREDENTIAL_REGISTRY_ADDRESS
         sync: false
+      - key: DOCUMENT_REGISTRY_ADDRESS
+        sync: false

@@ -6,3 +6,4 @@ data/
 
 /deployment.*.json
 /verification-input.*.json
+/document-registry.*.json

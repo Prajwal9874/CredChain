@@ -24,6 +24,20 @@ After deployment, open each contract page and choose **Contract → Verify and P
 
 To submit and check both verifications automatically, place `ETHERSCAN_API_KEY` in your local environment and run `npm run verify:etherscan`. This uses the public deployment file and the exact compiler input. Check for the verified-source badge on both contract pages before reporting source verification as complete. [Etherscan verification guide](https://docs.etherscan.io/contract-verification/verify-with-foundry)
 
+## Certificate PDFs
+
+An issuer can attach a certificate PDF (up to 2 MB) when issuing a credential. The app uploads the PDF before any transaction. The server stores it in the private `credchain-documents` Supabase Storage bucket, under its SHA-256 hash. After `issue`, a second MetaMask confirmation calls `attachDocument` on the `DocumentRegistry` contract. That records the PDF's SHA-256 hash and block number against the credential ID. Only the credential's issuing wallet can attach a PDF, only while it holds ISSUER_ROLE, and only once.
+
+Each credential with a PDF shows **View certificate PDF**, and the certificate view shows **Open certificate PDF**. The link has the form `/?credential=<id>&pdf=1#verify`. The browser reads the hash from the chain, downloads `/documents/<sha256>.pdf` and hashes it. The PDF is displayed only when the two hashes match. Anyone with the credential ID can open the PDF, so it discloses everything printed on it.
+
+To enable PDFs on an existing deployment:
+
+1. Run `supabase/schema.sql` again. It creates the private bucket and leaves existing tables unchanged.
+2. Run `npm run deploy:wallet` with `CREDENTIAL_REGISTRY_ADDRESS` set, or with the original `deployment.11155111.json` present. Open http://127.0.0.1:4395 and choose **Deploy DocumentRegistry** with the administrator wallet. Existing credentials and enrollments are kept.
+3. Set `DOCUMENT_REGISTRY_ADDRESS` to the saved address in `.env` or in Render, then restart. `npm run verify:etherscan` also verifies `DocumentRegistry.sol:DocumentRegistry`, with the CredentialRegistry address as its constructor argument.
+
+Without `DOCUMENT_REGISTRY_ADDRESS`, the app runs as before with no PDF option.
+
 ## Verification and privacy
 
 The immutable on-chain record binds the salted credential digest to the student, issuer and block timestamp. The Solidity registry enforces enrollment and OpenZeppelin ISSUER_ROLE. Public wallet lookup returns paginated provenance. Identity fields and descriptions stay off-chain. The server allows private proof retrieval by authenticated holders and issuing wallets. The verifier recomputes the Keccak-256 digest and checks both addresses, the chain ID and registry address. Sharing a proof discloses its private fields to its recipient. Wallet addresses, issuance relationships and timestamps are public.

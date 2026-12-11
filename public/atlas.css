@@ -20,3 +20,7 @@ header .account{min-width:0;max-width:min(34vw,220px);overflow:hidden;text-overf
 .main-area{min-width:0}.site-footer{padding:0 clamp(18px,3vw,50px) 20px}.site-footer a{color:#694354}
 
 nav a[hidden]{display:none}nav a#registerNav:before{content:"＋"}nav a#issueNav:before{content:"✎"}nav a[href="#review"]:before{content:"☷"}
+
+.pdf-viewer{width:min(980px,96vw);max-height:94vh}.pdf-viewer .pdf-check{margin:10px 0}.pdf-check.verified{background:#dfeee2;color:#1f5a3c}.pdf-proof{font-size:13px;grid-template-columns:150px 1fr;margin:10px 0}.pdf-proof a{color:inherit}.pdf-viewer iframe{display:block;width:100%;height:min(70vh,900px);border:1px solid var(--line,#dce1e7);border-radius:8px;background:#f4f4f4}.pdf-viewer iframe[hidden]{display:none}.pdf-actions{margin-top:14px}a.button.primary{background:#6a3551;border-color:#6a3551;color:#fff}.certificate .pdf-link{margin-top:16px}
+@media(max-width:600px){.pdf-proof{grid-template-columns:1fr}.pdf-viewer iframe{height:60vh}}
+@media print{body>dialog.pdf-viewer,.certificate .pdf-link{display:none!important}}
